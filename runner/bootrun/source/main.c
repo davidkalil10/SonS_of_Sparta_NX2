@@ -1480,20 +1480,30 @@ static void boot_trace(const char *msg)
     fclose(f);
 }
 
+extern const char __code_start[];
+
 void userAppInit(void)
 {
+    mkdir(BB_DIR, 0777);
+    if (freopen(BB_DIR "/early-stderr.log", "w", stderr))
+        setvbuf(stderr, NULL, _IONBF, 0);
     const BbGuestHeapInfo *h = bb_guest_heap_info();
     char buf[256];
     snprintf(buf, sizeof(buf),
-             "userAppInit: status=%u override=%zu MiB alloc=%zu MiB guest=%zu MiB",
+             "userAppInit: status=%u override=%zu MiB alloc=%zu MiB guest=%zu MiB code=%p",
              (unsigned)h->status, h->override_bytes >> 20,
-             h->allocator_bytes >> 20, h->guest_bytes >> 20);
+             h->allocator_bytes >> 20, h->guest_bytes >> 20, (const void *)__code_start);
     boot_trace(buf);
 }
 
 __attribute__((constructor(102))) static void trace_after_region(void)
 {
     boot_trace("ctor(102): after region_reserve");
+}
+
+__attribute__((constructor)) static void trace_default_ctor(void)
+{
+    boot_trace("ctor(default): reached");
 }
 
 int main(int argc, char **argv)
