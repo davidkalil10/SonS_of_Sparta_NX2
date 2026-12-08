@@ -7,17 +7,21 @@
 #include <switch.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
-#include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 
+#include <arpa/inet.h>
 #include <ctype.h>
+#include <errno.h>
+#include <netdb.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #define UPDATER_REPO "davidkalil10/SonS_of_Sparta_NX2"
@@ -111,6 +115,59 @@ static int parse_https_url(const char *url, char *host, size_t host_sz, char *po
     return 0;
 }
 
+static int has_substr_ci(const char *hay, const char *needle)
+{
+    size_t nlen = strlen(needle);
+    if (!nlen) return 1;
+    for (; *hay; ++hay) {
+        if (strncasecmp(hay, needle, nlen) == 0) return 1;
+    }
+    return 0;
+}
+
+static int bio_send(void *ctx, const unsigned char *buf, size_t len)
+{
+    const int fd = *(const int *)ctx;
+    ssize_t r = send(fd, buf, len, 0);
+    if (r < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+            return MBEDTLS_ERR_SSL_WANT_WRITE;
+        return -1;
+    }
+    return (int)r;
+}
+
+static int bio_recv(void *ctx, unsigned char *buf, size_t len)
+{
+    const int fd = *(const int *)ctx;
+    ssize_t r = recv(fd, buf, len, 0);
+    if (r < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+            return MBEDTLS_ERR_SSL_WANT_READ;
+        return -1;
+    }
+    return (int)r;
+}
+
+static int tcp_connect(const char *host, const char *port)
+{
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
+    int fd = -1;
+    for (struct addrinfo *p = res; p; p = p->ai_next) {
+        fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) break;
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
 // Performs an HTTPS GET following up to 6 redirects.
 // If out_file != NULL, streams the body to out_file and reports download progress.
 // Otherwise writes up to buf_cap-1 bytes into out_buf (null-terminated).
@@ -131,13 +188,12 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
             return -1;
         }
 
-        mbedtls_net_context net;
+        int sock_fd = -1;
         mbedtls_ssl_context ssl;
         mbedtls_ssl_config conf;
         mbedtls_entropy_context entropy;
         mbedtls_ctr_drbg_context drbg;
 
-        mbedtls_net_init(&net);
         mbedtls_ssl_init(&ssl);
         mbedtls_ssl_config_init(&conf);
         mbedtls_entropy_init(&entropy);
@@ -152,7 +208,8 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
             snprintf(err, err_sz, "TLS RNG seed failed");
             goto cleanup;
         }
-        if (mbedtls_net_connect(&net, host, port, MBEDTLS_NET_PROTO_TCP) != 0) {
+        sock_fd = tcp_connect(host, port);
+        if (sock_fd < 0) {
             snprintf(err, err_sz, "Cannot connect to %s", host);
             goto cleanup;
         }
@@ -169,7 +226,7 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
             snprintf(err, err_sz, "TLS setup failed");
             goto cleanup;
         }
-        mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, mbedtls_net_recv, NULL);
+        mbedtls_ssl_set_bio(&ssl, &sock_fd, bio_send, bio_recv, NULL);
 
         int hs;
         while ((hs = mbedtls_ssl_handshake(&ssl)) != 0) {
@@ -239,7 +296,7 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
                 }
             } else if (!strncasecmp(line, "Content-Length:", 15)) {
                 content_length = atoll(line + 15);
-            } else if (!strncasecmp(line, "Transfer-Encoding:", 18) && strcasestr(line, "chunked")) {
+            } else if (!strncasecmp(line, "Transfer-Encoding:", 18) && has_substr_ci(line, "chunked")) {
                 chunked = 1;
             }
         }
@@ -346,7 +403,7 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
 
 cleanup:
         mbedtls_ssl_close_notify(&ssl);
-        mbedtls_net_free(&net);
+        if (sock_fd >= 0) close(sock_fd);
         mbedtls_ssl_free(&ssl);
         mbedtls_ssl_config_free(&conf);
         mbedtls_ctr_drbg_free(&drbg);
