@@ -98,6 +98,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
     1. Em `runner/runtime/src/runtime_prepare.c`: restauração automática em memória de entradas PLT sobrescritas por backport (`e9 ... cc*6` → `ff 25 <disp32>` apontando para seu slot GOT original) — sem precisar modificar nenhum arquivo no SD!
     2. Em `runner/hle/bb_switch_unity_hle.inc`: implementação completa de **ambas** as famílias `scePthreadSem*` (7 funções) e `posix_sem_*` (9 funções).
 
+- **Run 7 (`5e58027`):** **PLT restore + `scePthreadSemInit` funcionaram de primeira!** `Il2cppUserAssemblies.prx` rodou 90 ms de inicialização (`scePthreadSemInit`, `memcpy`, `strlen`, funções faltantes caíram para **285**) e parou em `mqULNdimTn0` (`pthread_key_create` de `libScePosix`).
+  - **Ação feita:** Adicionados todos os aliases POSIX (`libScePosix`): `pthread_key_*`, `pthread_rwlock_init`/`destroy`, `pthread_equal`, `pthread_getschedparam`/`setschedparam`, `pthread_cancel`/`setcancelstate`/`detach`, `sched_get_priority_max`/`min`, `open`/`close`/`read`/`write`/`lseek`, `chmod`/`fchmod`/`utimes`/`futimes`/`fsync`/`fcntl`/`unlink`/`ftruncate`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

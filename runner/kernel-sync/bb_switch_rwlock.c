@@ -401,8 +401,8 @@ void bb_switch_rwlock_shutdown(BbSwitchRwlock *context)
 uintptr_t bb_switch_rwlock_resolve(const char *nid, int is_data)
 {
     if (!nid || is_data || !current()) return 0;
-    if (bb_nid_eq(nid,"6ULAa0fq4jA#p#J")) return (uintptr_t)rw_init;
-    if (bb_nid_eq(nid,"BB+kb08Tl9A#p#J")) return (uintptr_t)rw_destroy;
+    if (bb_nid_eq(nid,"6ULAa0fq4jA#p#J") || bb_nid_eq(nid,"ytQULN-nhL4")) return (uintptr_t)rw_init;
+    if (bb_nid_eq(nid,"BB+kb08Tl9A#p#J") || bb_nid_eq(nid,"1471ajPzxh0")) return (uintptr_t)rw_destroy;
     if (bb_nid_eq(nid,"Ox9i0c7L5w0#p#J") || bb_nid_eq(nid,"iGjsr1WAtI0")) return (uintptr_t)rw_read;
     if (bb_nid_eq(nid,"mqdNorrB+gI#p#J") || bb_nid_eq(nid,"sIlRvQqsN2Y")) return (uintptr_t)rw_write;
     if (bb_nid_eq(nid,"XD3mDeybCnk#p#J")) return (uintptr_t)rw_tryread;

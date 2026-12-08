@@ -430,6 +430,17 @@ static int sos_sce_pthread_sem_getvalue(SosSem **sem, int32_t *sval)
     return sos_posix_sem_getvalue(sem, sval) == 0 ? 0 : (int)0x80020016u;
 }
 
+static int sos_pthread_equal(uintptr_t a, uintptr_t b) { return a == b; }
+static int sos_pthread_getschedparam(uintptr_t tid, int *policy, int *param)
+{
+    (void)tid;
+    if (policy) *policy = 0;
+    if (param) *param = 700;
+    return 0;
+}
+static int sos_sched_prio_max(int policy) { (void)policy; return 767; }
+static int sos_sched_prio_min(int policy) { (void)policy; return 256; }
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -521,5 +532,27 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "fjN6NQHhK8k")) return (uintptr_t)sos_sce_pthread_sem_timedwait;
     if (bb_nid_eq(name, "aishVAiFaYM")) return (uintptr_t)sos_sce_pthread_sem_post;
     if (bb_nid_eq(name, "DjpBvGlaWbQ")) return (uintptr_t)sos_sce_pthread_sem_getvalue;
+    // POSIX pthread / sched / fs aliases (libScePosix)
+    if (bb_nid_eq(name, "mqULNdimTn0")) return (uintptr_t)sos_pthread_key_create;
+    if (bb_nid_eq(name, "6BpEZuDT7YI")) return (uintptr_t)sos_pthread_key_delete;
+    if (bb_nid_eq(name, "WrOLvHU0yQM")) return (uintptr_t)sos_pthread_setspecific;
+    if (bb_nid_eq(name, "0-KXaS70xy4")) return (uintptr_t)sos_pthread_getspecific;
+    if (bb_nid_eq(name, "7Xl257M4VNI")) return (uintptr_t)sos_pthread_equal;
+    if (bb_nid_eq(name, "5txKfcMUAok")) return (uintptr_t)sos_kernel_noop_ok; // pthread_mutexattr_setprotocol
+    if (bb_nid_eq(name, "FIs3-UQT9sg")) return (uintptr_t)sos_pthread_getschedparam;
+    if (bb_nid_eq(name, "Xs9hdiD7sAA")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setschedparam
+    if (bb_nid_eq(name, "0D4-FVvEikw")) return (uintptr_t)sos_kernel_noop_ok; // pthread_cancel
+    if (bb_nid_eq(name, "lZzFeSxPl08")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setcancelstate
+    if (bb_nid_eq(name, "+U1R4WtXvoc")) return (uintptr_t)sos_kernel_noop_ok; // pthread_detach
+    if (bb_nid_eq(name, "CBNtXOoef-E")) return (uintptr_t)sos_sched_prio_max;
+    if (bb_nid_eq(name, "m0iS6jNsXds")) return (uintptr_t)sos_sched_prio_min;
+    if (bb_nid_eq(name, "z0dtnPxYgtg")) return (uintptr_t)sos_kernel_noop_ok; // chmod
+    if (bb_nid_eq(name, "n01yNbQO5W4")) return (uintptr_t)sos_kernel_noop_ok; // fchmod
+    if (bb_nid_eq(name, "GDuV00CHrUg")) return (uintptr_t)sos_kernel_noop_ok; // utimes
+    if (bb_nid_eq(name, "+0EDo7YzcoU")) return (uintptr_t)sos_kernel_noop_ok; // futimes
+    if (bb_nid_eq(name, "juWbTNM+8hw")) return (uintptr_t)sos_kernel_noop_ok; // fsync
+    if (bb_nid_eq(name, "8nY19bKoiZk")) return (uintptr_t)sos_kernel_noop_ok; // fcntl
+    if (bb_nid_eq(name, "VAzswvTOCzI")) return (uintptr_t)sos_kernel_noop_ok; // unlink
+    if (bb_nid_eq(name, "ih4CD9-gghM")) return (uintptr_t)sos_kernel_noop_ok; // ftruncate
     return 0;
 }
