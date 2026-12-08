@@ -40,12 +40,10 @@ jobs:
       - name: Install ounce-devkit (libounce, OunceVK, libkaihen)
         run: |
           mkdir -p /tmp/ounce-devkit
-          curl -fL "https://github.com/ouncebrew/ounce-devkit/releases/download/${OUNCE_DEVKIT_TAG}/${OUNCE_DEVKIT_TARBALL}" \
+          curl -fsSL "https://github.com/ouncebrew/ounce-devkit/releases/download/${OUNCE_DEVKIT_TAG}/${OUNCE_DEVKIT_TARBALL}" \
             -o "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}"
-          tar -xf "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}" -C /tmp/ounce-devkit
-          INSTALL_SH=$(find /tmp/ounce-devkit -maxdepth 3 -name install.sh | head -n 1)
-          test -n "$INSTALL_SH"
-          bash "$INSTALL_SH"
+          rm -rf "$DEVKITPRO/libounce" "$DEVKITPRO/portlibs/switch2"
+          tar -xJf "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}" -C "$DEVKITPRO"
           ls -la "$DEVKITPRO/libounce" "$DEVKITPRO/portlibs/switch2/lib"
 
       - name: Build sons-of-sparta-nx2.nro (BB_RECOMP=0, kaiHEN JIT enabled)
