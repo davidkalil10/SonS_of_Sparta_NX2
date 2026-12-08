@@ -1469,8 +1469,36 @@ static __attribute__((noreturn)) void return_to_launcher(int stragglers)
     _exit(0);
 }
 
+static void boot_trace(const char *msg)
+{
+    mkdir(BB_DIR, 0777);
+    FILE *f = fopen(BB_DIR "/boot-trace.txt", "a");
+    if (!f) return;
+    fprintf(f, "%s\n", msg);
+    fflush(f);
+    (void)fsync(fileno(f));
+    fclose(f);
+}
+
+void userAppInit(void)
+{
+    const BbGuestHeapInfo *h = bb_guest_heap_info();
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "userAppInit: status=%u override=%zu MiB alloc=%zu MiB guest=%zu MiB",
+             (unsigned)h->status, h->override_bytes >> 20,
+             h->allocator_bytes >> 20, h->guest_bytes >> 20);
+    boot_trace(buf);
+}
+
+__attribute__((constructor(102))) static void trace_after_region(void)
+{
+    boot_trace("ctor(102): after region_reserve");
+}
+
 int main(int argc, char **argv)
 {
+    boot_trace("main: entered");
     // This NRO's path, for the relaunch; "launcher" when it relaunched itself from the game
     // (+ and - held), so the launcher shows even with launcher = off.
     if (argc > 0 && argv && argv[0] && strlen(argv[0]) < sizeof(self_path))
