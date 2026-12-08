@@ -1,0 +1,9 @@
+Button icons
+
+The button icons in bloodborne-ounce (the launcher's button hints and the in-game button prompts)
+are from "Switch 2 Button Icons and Controls" by Zacksly, licensed under the Creative Commons
+Attribution 3.0 Unported licence (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
+
+Changes: recoloured, resized and converted for the console's screen. The changed icons are
+offered under the same licence.

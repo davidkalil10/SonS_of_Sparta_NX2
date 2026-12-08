@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+/build/
+/work/
+CUSA*/
+eboot.bin
+*.pkg
+*.prx
+*.nro

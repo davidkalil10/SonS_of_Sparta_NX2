@@ -1,0 +1,8 @@
+Trophy grade icons from shadPS4
+
+The trophy grade icons in bloodborne-ounce (platinum.png, gold.png, silver.png and bronze.png,
+shipped in the app's RomFS as trophy-icons/) are shadPS4's (https://github.com/shadps4-emu/shadPS4).
+They are used with permission. They are drawn beside unlocked trophies in the in-game menu's
+Trophies page and in the trophy popup.
+
+Changes: none to the files; the port scales them down when it draws them.

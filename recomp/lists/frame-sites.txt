@@ -1,0 +1,102 @@
+# bbport-switch r79: the frame rate hooks of bbport 0.6/0.7 (deadinside28/bloodborne_pc,
+# renderer/gpu/shim/bbport_frame_rate.cpp) as site overrides of the recompiler (bbrecomp.c,
+# BB_RECOMP_SITES). On desktop they patch the image (jumps to stubs, operands moved); here the
+# image stays as it is and the recompiled code of these instructions changes. The values come from
+# runner/port/boot/bb_frame_rate.c (bb_frame_*): with the hooks off (bb_frame_unlocked 0) every
+# site does what the game's code does.
+#
+# Image offsets (as functions.tsv; the patches XML adds 0x400000).
+
+decl extern int bb_frame_unlocked;
+decl extern float bb_frame_live[16];
+decl uint32_t bb_frame_step(uint64_t pacer);
+decl uint32_t bb_frame_dt_bits(void);
+decl void bb_frame_pacer_mode(uint64_t pacer);
+decl uint64_t bb_frame_cloth_scale(uint64_t type);
+
+# bb_frame_live: [0] dt, [1] shortest, [4..7] 0.95 per 30 FPS frame, [8] a 1/30 approach,
+# [9] a 0.1 approach, [10] -0.1, [11] +0.1, [12] 0.8 per 30 FPS frame, [13] dt x 30, [14] 1.0
+
+# The main loop's step (0x2018d20): `mov dword [rbp - 0x38], 1/30`, rbx the pacer. The frame's
+# measured time instead (bb_frame_step: 1/30 with the hooks off).
+0x2018e36 expect c7 45 c8 89 88 08 3d
+0x2018e36 c rc_stf((0xffffffffffffffc8ull + r[5]), 4, bb_frame_step(r[3]));
+
+# Subsystems stepped by a fixed 1/30 s (HookFixedStep).
+0x17f9b71 expect c7 45 b8 89 88 08 3d
+0x17f9b71 c rc_stf((0xffffffffffffffb8ull + r[5]), 4, bb_frame_dt_bits());
+0x1572a7d expect c7 45 d0 89 88 08 3d
+0x1572a7d c rc_stf((0xffffffffffffffd0ull + r[5]), 4, bb_frame_dt_bits());
+
+# The pacer's mode after the game chose it (0x203493d `lea r15, [r12 + 0x268]`, r12 the pacer):
+# one vblank, no flip skip, the shortest frame as its target, no vblank counts (HookPacerMode).
+0x203493d expect 4d 8d bc 24 68 02 00 00
+0x203493d c bb_frame_pacer_mode(r[12]);
+0x203493d orig
+
+# The pacer keeps its one vblank when a frame came late (HookPacerLate): the `je` over
+# `mov eax, [r12 + 0x10]` goes.
+0x2034d96 expect 84 d2 74 05 41 8b 44 24 10
+0x2034d98 when bb_frame_unlocked
+
+# The run's wall check (HookRunSpeed): distance / the frame's time ([rbp - 0x74]) instead of
+# distance x 30.
+0x1514c24 expect c5 fa 59 05
+0x1514c24 when bb_frame_unlocked
+0x1514c24 x86 c5 fa 5e 45 8c
+
+# Havok's cloth stiffness factor (0x1167a80, ClothStiffnessFactor of bbport 0.7): at its exit
+# (r15 the constraint set, xmm0 the factor) x dt x 30 unless the set's type is 5, 8 or 10.
+0x1167a80 expect 55 48 89 e5 41 57
+0x1167b1b expect 48 83 c4 08
+0x1167b1b when bb_frame_unlocked
+0x1167b1b c r[0] = bb_frame_cloth_scale(rc_ld((0x18ull + r[15]), 4));
+0x1167b1b x86 c5 fa 59 00
+0x1167b1b orig
+
+# Per-frame constants read from bb_frame_live (bbport's Redirects; its cloth ones are 1.0 at
+# every frame rate and are left out).
+# A fixed 1/30 s step or "one frame":
+0xab9f0d operand 0x47efdcc (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x47efdccull)
+0xdca3ed operand 0x4888688 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4888688ull)
+0xee596a operand 0x48ad65c (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48ad65cull)
+0xee5a8a operand 0x48ad660 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48ad660ull)
+0xee5baa operand 0x48ad664 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48ad664ull)
+0xef06f1 operand 0x48adc08 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48adc08ull)
+0xef6992 operand 0x48add28 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48add28ull)
+0x1044943 operand 0x48cc3f4 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x48cc3f4ull)
+0x12a4416 operand 0x492577c (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x492577cull)
+0x15dc1f7 operand 0x4926c9c (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4926c9cull)
+0x173456e operand 0x49270e4 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x49270e4ull)
+0x17f9d26 operand 0x4927554 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4927554ull)
+0x180f647 operand 0x49275f4 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x49275f4ull)
+0x18bc4f7 operand 0x4927c4c (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4927c4cull)
+0x18bc50d operand 0x4927c4c (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4927c4cull)
+0x1dbc308 operand 0x4928e98 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4928e98ull)
+0x1f77d4a operand 0x4929170 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929170ull)
+0x227784b operand 0x4929b80 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929b80ull)
+0x2277892 operand 0x4929b80 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929b80ull)
+0x2313dad operand 0x4929e70 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929e70ull)
+0x2313db7 operand 0x4929e74 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929e74ull)
+0x2315d71 operand 0x4929e74 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4929e74ull)
+# Body parts the physics moves (0x1515ec0): their timers' step.
+0x1515fab operand 0x4926364 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4926364ull)
+0x1516030 operand 0x4926364 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[0] : B + 0x4926364ull)
+# Steps and approaches per frame:
+0x19084f5 operand 0x4927fd4 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[10] : B + 0x4927fd4ull)
+0x1908522 operand 0x4927fd4 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[10] : B + 0x4927fd4ull)
+0x1908518 operand 0x4927fe0 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[11] : B + 0x4927fe0ull)
+0x190854c operand 0x4927fe0 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[11] : B + 0x4927fe0ull)
+0x143e2b2 operand 0x4925e94 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[8] : B + 0x4925e94ull)
+0x143af8c operand 0x4925e68 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[9] : B + 0x4925e68ull)
+# Damping per frame:
+0x1a4abca operand 0x490b5b0 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[4] : B + 0x490b5b0ull)
+0x1514c4d operand 0x4926334 (bb_frame_unlocked ? (uint64_t)&bb_frame_live[12] : B + 0x4926334ull)
+
+# r178: the pacer's wait. f_fe3980 always returns 1, so `test r8b, r8b` (0x2034ad7) never takes the
+# `je` to the loop that sleeps (sceKernelUsleep) until 5 ms before the frame's time; the other loop
+# spins on gettimeofday the whole time. `cmp r8b, r8b` takes the sleeping one (BB_PACER_SLEEP=0: spin).
+decl extern int bb_pacer_sleep;
+0x2034ad7 expect 45 84 c0 0f 84 9a 00 00 00
+0x2034ad7 when bb_pacer_sleep
+0x2034ad7 x86 45 38 c0

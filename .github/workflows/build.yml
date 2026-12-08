@@ -1,0 +1,62 @@
+name: Build Switch 2 NRO (JIT/Interpreter)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      label:
+        description: 'Version label shown in Homebrew Menu'
+        required: false
+        default: '0.1.0-dev'
+
+jobs:
+  build-switch2:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+
+    env:
+      DEVKITPRO: /opt/devkitpro
+      OUNCE_DEVKIT_TAG: devkit-20261117
+      OUNCE_DEVKIT_TARBALL: ounce-devkit-20261117.tar.xz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host build tools and devkitPro Switch packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            cmake clang python3 xz-utils curl ca-certificates make git
+          dkp-pacman -Syu --noconfirm \
+            devkitA64 switch-tools switch-zlib switch-libpng switch-mbedtls
+
+      - name: Install ounce-devkit (libounce, OunceVK, libkaihen)
+        run: |
+          mkdir -p /tmp/ounce-devkit
+          curl -fL "https://github.com/ouncebrew/ounce-devkit/releases/download/${OUNCE_DEVKIT_TAG}/${OUNCE_DEVKIT_TARBALL}" \
+            -o "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}"
+          tar -xf "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}" -C /tmp/ounce-devkit
+          INSTALL_SH=$(find /tmp/ounce-devkit -maxdepth 3 -name install.sh | head -n 1)
+          test -n "$INSTALL_SH"
+          bash "$INSTALL_SH"
+          ls -la "$DEVKITPRO/libounce" "$DEVKITPRO/portlibs/switch2/lib"
+
+      - name: Build sons-of-sparta-nx2.nro (BB_RECOMP=0, kaiHEN JIT enabled)
+        run: |
+          LABEL="${{ github.event.inputs.label || format('0.1.0-{0}', github.run_number) }}"
+          echo "Building label: $LABEL"
+          chmod +x build.sh
+          BB_RECOMP=0 BB_LABEL="$LABEL" JOBS="$(nproc)" bash build.sh
+          ls -lh build/sons-of-sparta-nx2.nro
+
+      - name: Upload NRO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sons-of-sparta-nx2-nro
+          path: build/sons-of-sparta-nx2.nro
+          if-no-files-found: error

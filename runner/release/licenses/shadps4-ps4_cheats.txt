@@ -1,0 +1,13 @@
+Cheats and patches from shadps4-emu/ps4_cheats
+
+user/cheats/bloodborne-ounce-shadps4.json and user/patches/bloodborne-ounce-shadps4.xml are taken
+from shadps4-emu/ps4_cheats (https://github.com/shadps4-emu/ps4_cheats): CHEATS/CUSA00900_01.09.json
+and PATCHES/Bloodborne.xml. They are used with the shadPS4 team's permission (the repository has
+no licence file). The built-in patch file (Bloodborne.xml) and user/patches/bloodborne-ounce.xml
+come from the same repository.
+
+Authors, as the files name them: Kyo; MadMaxLiS and Mob (Change appearance); johnnycoax (Refill
+from storage on reload); Shiningami and bloo (the cheats).
+
+Changes: patches renamed and given new notes. The cheats' original-byte checks are stored as
+hashes, and "1 Hit Kill" and its master code were moved to addresses the port maps.

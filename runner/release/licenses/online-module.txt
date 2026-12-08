@@ -1,0 +1,24 @@
+Online play (The Hunter's Dream), r125 and later
+
+bloodborne-ounce's online module (built by online/build-online.py, linked into the app) is
+GPL-3.0-or-later, so the app built with it is too. The licence text is in
+raster/src/gpu/bbnet20/LICENSE.GPL-3.0.
+
+Parts it is made from:
+- The Hunter's Dream backend (raster/src/gpu/bbnet20/thd): adapted from droogie/bbhost
+  (https://github.com/droogie/bbhost, GPL-3.0), which works with The Hunter's Dream server
+  (https://thehuntersdream.com). Each file names the bbhost files it comes from.
+- Account linking (r130, raster/src/gpu/bbnet20/thd/thd_link.cpp; the launcher's Online page):
+  The Hunter's Dream device-code sign-in (/auth/device/start, /auth/device/poll, /auth/logout),
+  adapted from droogie/bbhost's account.cpp and options.cpp (GPL-3.0) and from
+  deadinside28/bloodborne_pc's scripts/online.py (https://github.com/deadinside28/bloodborne_pc,
+  GPL-2.0-or-later).
+- sceHttp, sceHttp2 and sceSsl2: shadPS4's (https://github.com/shadps4-emu/shadPS4,
+  GPL-2.0-or-later).
+- cpp-httplib (MIT), as the renderer already uses it.
+- nlohmann/json 3.11.3 (MIT): online/third_party/nlohmann-json-3.11.3/LICENSE.MIT.
+- mbedTLS 2.28 (Apache-2.0) and zlib (zlib licence), from devkitPro's Switch portlibs.
+
+Changes for the Switch: only The Hunter's Dream route is built (no shadNet); HTTPS to the
+server checks its certificate against the console's own trusted root certificates; threads are
+the port's own; sockets and network interfaces come from libnx.
