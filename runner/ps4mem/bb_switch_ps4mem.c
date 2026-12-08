@@ -150,13 +150,44 @@ static int replaceable_region(BbSwitchPs4Mem *m, uintptr_t start, uintptr_t end,
     return -2;
 }
 
+static int32_t carve_reserved(BbSwitchPs4Mem *m, uintptr_t start, uintptr_t end)
+{
+    for (int i = 0; i < MAX_REGIONS; ++i) {
+        Region *r = &m->regions[i];
+        if (!r->used || r->kind != REGION_RESERVED || !overlap(start, end, r->start, r->end))
+            continue;
+        if (r->start >= start && r->end <= end) {
+            r->used = 0;
+        } else if (r->start < start && r->end > end) {
+            const uintptr_t tail_end = r->end;
+            int tail = free_region(m);
+            if (tail < 0) return NO_MEMORY;
+            r->end = start;
+            m->regions[tail] = (Region){end, tail_end, 0, REGION_RESERVED, 0, 0, 1};
+        } else if (r->start < start) {
+            r->end = start;
+        } else {
+            r->start = end;
+        }
+    }
+    return 0;
+}
+
 static int32_t put_region(BbSwitchPs4Mem *m, uintptr_t start, uint64_t bytes,
                           uint64_t phys, int kind, int prot, int type, int flags)
 {
     if (start > UINTPTR_MAX - bytes) return INVALID;
     const uintptr_t end = start + bytes;
     int slot = replaceable_region(m, start, end, flags);
-    if (slot == -2) return NO_MEMORY;
+    if (slot == -2) {
+        if (kind != REGION_RESERVED && overlap_region(m, start, end, 1) < 0) {
+            int32_t rc = carve_reserved(m, start, end);
+            if (rc) return rc;
+            slot = free_region(m);
+        } else {
+            return NO_MEMORY;
+        }
+    }
     if (slot < 0) slot = free_region(m);
     if (slot < 0) return NO_MEMORY;
     regions_changed(m);
@@ -255,17 +286,9 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
     // allocation that fits in a window is placed so as not to cross a boundary; only if that
     // finds no room is it placed anywhere.
     const uint64_t window = UINT64_C(2048) << 20;
-    uint64_t pref_align = alignment;
-    if (size >= (UINT64_C(4) << 20) && pref_align < (UINT64_C(4) << 20) &&
-        (m->direct_base % (UINT64_C(4) << 20)) == 0)
-        pref_align = UINT64_C(4) << 20;
-    else if (size >= (UINT64_C(2) << 20) && pref_align < (UINT64_C(2) << 20) &&
-             (m->direct_base % (UINT64_C(2) << 20)) == 0)
-        pref_align = UINT64_C(2) << 20;
     pthread_mutex_lock(&m->lock);
     int slot = free_block(m);
     for (int pass = 0; pass < 2 && slot >= 0; ++pass) {
-        const uint64_t pass_align = pass == 0 ? pref_align : alignment;
         const bool avoid = pass == 0 && size <= window;
         // One larger than a window (Bloodborne's 2287 MiB GPU heap) must cross a boundary;
         // it starts on one, so the next boundary is as far into it as possible (at 2 GiB of
@@ -278,24 +301,24 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
                      (unsigned long long)(size >> 20));
             note(m, message);
         }
-        uint64_t at = align_up((uint64_t)low, pass_align);
+        uint64_t at = align_up((uint64_t)low, alignment);
         while (at <= end && size <= end - at) {
             bool found = false;
             for (int i = 0; i < MAX_BLOCKS; ++i) {
                 DirectBlock *b = &m->blocks[i];
                 if (b->used && at < b->phys + b->bytes &&
                     b->phys < at + size) {
-                    at = align_up(b->phys + b->bytes, pass_align);
+                    at = align_up(b->phys + b->bytes, alignment);
                     found = true;
                     break;
                 }
             }
             if (!found && avoid && at / window != (at + size - 1) / window) {
-                at = align_up((at / window + 1) * window, pass_align);
+                at = align_up((at / window + 1) * window, alignment);
                 continue;
             }
             if (!found && window_start && at % window) {
-                at = align_up((at / window + 1) * window, pass_align);
+                at = align_up((at / window + 1) * window, alignment);
                 continue;
             }
             if (!found) {
@@ -334,23 +357,68 @@ static int32_t direct_map(void **out, uint64_t size, int prot, int flags,
         pthread_mutex_unlock(&m->lock);
         return INVALID;
     }
-    const uintptr_t address = m->direct_base + (uint64_t)physical;
-    if (address % alignment || ((flags & MAP_FIXED_FLAG) &&
-                                (uintptr_t)*out != address)) {
-        static unsigned refuse_log_count = 0;
-        const unsigned n = ++refuse_log_count;
-        void *req = *out;
-        pthread_mutex_unlock(&m->lock);
-        if (n <= 20) {
-            char msg[256];
-            snprintf(msg, sizeof(msg),
-                     "PS4 direct-memory map refused #%u: out=%p identity=%p size=%#llx phys=%#llx align=%#llx flags=%#x prot=%#x\n",
-                     n, req, (void *)address,
-                     (unsigned long long)size, (unsigned long long)physical,
-                     (unsigned long long)alignment, flags, prot);
-            note(m, msg);
+    uintptr_t address = m->direct_base + (uint64_t)physical;
+    bool phys_aliased = false;
+    for (int i = 0; i < MAX_REGIONS; ++i) {
+        const Region *r = &m->regions[i];
+        if (r->used && r->kind == REGION_DIRECT &&
+            r->phys < (uint64_t)physical + size &&
+            (uint64_t)physical < r->phys + (r->end - r->start)) {
+            if ((flags & MAP_FIXED_FLAG) && r->start == (uintptr_t)*out &&
+                r->end - r->start == size && r->phys == (uint64_t)physical)
+                continue; // same-VA re-map
+            phys_aliased = true;
+            break;
         }
-        return NO_MEMORY;
+    }
+    if (flags & MAP_FIXED_FLAG) {
+        address = (uintptr_t)*out;
+        if (phys_aliased || (address % alignment) ||
+            !inside(address, size, m->direct_base, m->direct_bytes)) {
+            static unsigned refuse_log_count = 0;
+            const unsigned n = ++refuse_log_count;
+            void *req = *out;
+            pthread_mutex_unlock(&m->lock);
+            if (n <= 20) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "PS4 direct-memory map refused #%u (fixed, alias=%d): out=%p base=%p size=%#llx phys=%#llx align=%#llx flags=%#x prot=%#x\n",
+                         n, (int)phys_aliased, req, (void *)m->direct_base,
+                         (unsigned long long)size, (unsigned long long)physical,
+                         (unsigned long long)alignment, flags, prot);
+                note(m, msg);
+            }
+            return NO_MEMORY;
+        }
+    } else if (phys_aliased || (address % alignment) ||
+               overlap_region(m, address, address + size, 0) >= 0) {
+        uintptr_t chosen = 0;
+        if (!phys_aliased) {
+            const uintptr_t end = m->direct_base + m->direct_bytes;
+            for (uintptr_t at = align_up(m->direct_base, alignment);
+                 at <= end && size <= end - at; at += alignment) {
+                if (overlap_region(m, at, at + size, 0) < 0) {
+                    chosen = at;
+                    break;
+                }
+            }
+        }
+        if (!chosen) {
+            static unsigned refuse_log_count = 0;
+            const unsigned n = ++refuse_log_count;
+            pthread_mutex_unlock(&m->lock);
+            if (n <= 20) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "PS4 direct-memory map refused #%u (non-fixed, alias=%d): size=%#llx phys=%#llx align=%#llx flags=%#x prot=%#x\n",
+                         n, (int)phys_aliased,
+                         (unsigned long long)size, (unsigned long long)physical,
+                         (unsigned long long)alignment, flags, prot);
+                note(m, msg);
+            }
+            return NO_MEMORY;
+        }
+        address = chosen;
     }
     int type = 0;
     for (int i = 0; i < MAX_BLOCKS; ++i) {
@@ -413,21 +481,28 @@ static int32_t direct_release(uint64_t start, uint64_t size)
     for (int i = 0; i < MAX_BLOCKS; ++i) {
         DirectBlock *b = &m->blocks[i];
         if (!b->used || b->phys != start || b->bytes != size) continue;
-        bool was_mapped = false;
+        uintptr_t unmap_starts[32];
+        uint64_t unmap_sizes[32];
+        int unmap_count = 0;
         for (int j = 0; j < MAX_REGIONS; ++j) {
             Region *r = &m->regions[j];
             if (r->used && r->kind == REGION_DIRECT &&
                 r->phys < start + size && start < r->phys + (r->end - r->start)) {
-                was_mapped = true;
+                const uint64_t rsize = r->end - r->start;
+                memset((void *)r->start, 0, rsize);
+                if (unmap_count < 32) {
+                    unmap_starts[unmap_count] = r->start;
+                    unmap_sizes[unmap_count] = rsize;
+                    unmap_count++;
+                }
                 r->used = 0;
                 regions_changed(m);
             }
         }
-        memset((void *)(m->direct_base + start), 0, size);
         b->used = 0;
         pthread_mutex_unlock(&m->lock);
-        // The identity view puts every alias of this block at direct_base + start.
-        if (was_mapped) gpu_notify(gpu_unmap_hook, m->direct_base + start, size, 0);
+        for (int k = 0; k < unmap_count; ++k)
+            gpu_notify(gpu_unmap_hook, unmap_starts[k], unmap_sizes[k], 0);
         return 0;
     }
     pthread_mutex_unlock(&m->lock);
