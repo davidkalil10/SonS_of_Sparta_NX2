@@ -3,6 +3,7 @@ name: Build Switch 2 NRO (JIT/Interpreter)
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -11,6 +12,9 @@ on:
         description: 'Version label shown in Homebrew Menu'
         required: false
         default: '0.1.0-dev'
+
+permissions:
+  contents: write
 
 jobs:
   build-switch2:
@@ -59,12 +63,16 @@ jobs:
 
       - name: Build sons-of-sparta-nx2.nro (BB_RECOMP=0, kaiHEN JIT enabled)
         run: |
-          LABEL="${{ github.event.inputs.label || format('0.1.0-{0}', github.run_number) }}"
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            LABEL="${{ github.ref_name }}"
+          else
+            LABEL="${{ github.event.inputs.label || format('0.1.0-beta.{0}', github.run_number) }}"
+          fi
           echo "Building label: $LABEL"
           chmod +x build.sh
           BB_RECOMP=0 BB_LABEL="$LABEL" JOBS="$(nproc)" bash build.sh
+          printf '%s\n' "$LABEL" > build/version.txt
           ls -lh build/sons-of-sparta-nx2.nro
-          "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-addr2line" -f -C -e build/runner/bloodborne-ounce.elf 0x8598ec 0x8598e8 || true
           "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm" -C -n build/runner/bloodborne-ounce.elf | grep ' [tTwW] ' > build/symbols.txt || true
 
       - name: Upload NRO artifact
@@ -73,5 +81,35 @@ jobs:
           name: sons-of-sparta-nx2-nro
           path: |
             build/sons-of-sparta-nx2.nro
+            build/version.txt
             build/symbols.txt
           if-no-files-found: error
+
+      - name: Publish Beta release (main branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta
+          name: Beta (Rolling Dev Build)
+          prerelease: true
+          make_latest: false
+          body: |
+            Rolling Switch 2 development build from `main` (commit `${{ github.sha }}`).
+            Use the in-launcher **Update -> Beta** channel on Switch 2 to update automatically.
+          files: |
+            build/sons-of-sparta-nx2.nro
+            build/version.txt
+            build/symbols.txt
+
+      - name: Publish Official release (v* tags)
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Sons of Sparta NX2 ${{ github.ref_name }}
+          prerelease: false
+          make_latest: true
+          files: |
+            build/sons-of-sparta-nx2.nro
+            build/version.txt
+            build/symbols.txt

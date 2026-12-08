@@ -54,7 +54,7 @@ size_t bb_user_cheats_sync(const char *folder, int use, void (*report)(const cha
 int bb_switch_online_active(void) __attribute__((weak)); // runner/online
 
 #ifndef BB_LAUNCHER_FOLDER
-#define BB_LAUNCHER_FOLDER "sdmc:/switch/bloodborne-ounce"
+#define BB_LAUNCHER_FOLDER "sdmc:/switch/sons-of-sparta-nx2"
 #endif
 
 enum { PANEL_OF_720 = 500, SAVE_AFTER_MS = 500, MAX_TROPHIES = 128 };

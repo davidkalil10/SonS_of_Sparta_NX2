@@ -1395,7 +1395,7 @@ static void paint_title(BbLauncher *m, const Canvas *c)
     // In IM FELL English, lowercase: Cinzel has capitals only (its lowercase
     // are small capitals), so it would set "BLOODBORNE-OUNCE".
     const Style title = {FONT_TEXT, TITLE_PX * s, 0, 0};
-    const char *name = "bloodborne-ounce";
+    const char *name = "Sons of Sparta NX2";
     const float left = ((float)c->w - text_width(m, title, name)) * 0.5f;
     const int baseline = (int)lrintf(TITLE_Y * s);
     const float end = text_draw(m, c, title, left, baseline, name, BONE, 255);
@@ -1466,7 +1466,7 @@ static void draw_ingame_title(BbLauncher *m, const Canvas *c)
     const float s = (float)c->h / 720.0f, cx = (float)c->w * 0.5f;
     // The title screen's name, smaller, in its own face and case.
     const Style name_style = {FONT_TEXT, 44 * s, 0, 0};
-    text_at(m, c, name_style, cx, (int)lrintf((float)(HEADING_Y + 4) * s), ALIGN_CENTRE, "bloodborne-ounce", BONE, 255);
+    text_at(m, c, name_style, cx, (int)lrintf((float)(HEADING_Y + 4) * s), ALIGN_CENTRE, "Sons of Sparta NX2", BONE, 255);
     if (m->label[0])
         text_at(m, c, small_style(s), cx, (int)lrintf((float)(HEADING_Y + 40) * s), ALIGN_CENTRE, m->label, TAN, 200);
     for (int i = 0; i < m->page_count; ++i)

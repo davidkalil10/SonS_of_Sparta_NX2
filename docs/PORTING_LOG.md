@@ -112,6 +112,14 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 10 (`0bf8a37`):** `/dev/urandom` funcionou 100% (`open -> 28673`, `read -> OK`, `close -> OK`)! O Unity avançou mais 46 ms dentro do `eboot.bin` e parou em `scePthreadOnce` (`14bOACANTBo`).
   - **Ação feita:** Implementado `scePthreadOnce` real em `runner/hle/bb_switch_unity_hle.inc` invocando o callback x86-64 do guest via `bb_switch_cpu_call(init_routine, 0, NULL)` com proteção thread-safe (`pthread_mutex_t` + `pthread_cond_t` + estados `0/1/2` do FreeBSD/PS4), além de `mpxAdqW7dKY` (`libkernel_cpumode_platform`).
 
+### Infraestrutura — Auto-Updater GitHub no Launcher (Canais Beta e Official)
+- Repositório `davidkalil10/SonS_of_Sparta_NX2` tornado público para permitir downloads diretos de GitHub Releases sem token.
+- Criados `runner/launcher/bb_launcher_updater.h` e `runner/launcher/bb_launcher_updater.c`:
+  - Substitui a aba `Online` do Bloodborne por **`Update`** no launcher (título rebrandado para **`Sons of Sparta NX2`**).
+  - Suporta seleção de canal (**Beta** → tag `beta` / **Official** → `latest`), salva em `config.ini` (`update_channel`).
+  - Baixa `version.txt` e `sons-of-sparta-nx2.nro` via HTTPS (`csrng` + `socketInitializeDefault` + `mbedTLS`), segue redirects 301/302 do GitHub, valida cabeçalho `NRO0` e tamanho >= 1 MiB antes de substituir o `.nro` atomicamente e relança o app via `envSetNextLoad`.
+- Atualizado `.github/workflows/build.yml` com `softprops/action-gh-release@v2` para publicar automaticamente a release `beta` a cada push na `main` (e release oficial em tags `v*`).
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

@@ -6,12 +6,11 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 
 ## Status
 
-**Early bring-up (Phase 1 — Boot & Import Discovery)**
-- Generic PS4 loader adapted for `CUSA57767` (and auto-detection of any `CUSA*` folder containing `eboot.bin`).
-- Bloodborne-specific SHA-256 lock, patches (`Bloodborne.xml`), native hooks, and online module disabled.
-- Renderer forced to generic path (`BB_GAME_PROFILE=none`) using shadPS4's GCN-to-Vulkan core on **OunceVK**.
-- CPU execution uses **bbcpu + kaiHEN x86-64 → ARM64 JIT** (`kaihen-jit.o`) with interpreter fallback (`BB_RECOMP=0`), buildable directly on **GitHub Actions** without game files.
-- Static AOT recompilation (`bbrecomp`) planned once the game boots and hot functions are profiled.
+**Active bring-up (Phase 2 — Inside Unity Engine `eboot.bin`)**
+- All 4 linked PS4 modules (`libc.prx`, `libSceFios2.prx`, `PS4Util.prx`, and `Il2cppUserAssemblies.prx` — 168 MiB total) initialize cleanly and return `0`.
+- Automatic in-memory restoration of backport-patched PLT stubs (`scePthreadSem*`) in `Il2cppUserAssemblies.prx`.
+- Suffix-agnostic PS4 NID matching, full shadPS4 `bbgpu_resolve` (Vulkan 1.4 / OunceVK), AVX/SSE4.2 `vpcmpistri` in `bbcpu`, virtual `/dev/urandom`, `EventFlags`, `scePthreadSem`, `scePthreadOnce`, and `libScePosix` HLE.
+- **Built-in GitHub Auto-Updater** right in the Switch 2 launcher (**Update → Beta / Official** channels) with automatic NRO validation and `envSetNextLoad` relaunch.
 
 For the full engineering journal, decisions, discoveries, and error/fix history, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
 

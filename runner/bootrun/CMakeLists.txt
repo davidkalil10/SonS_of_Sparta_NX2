@@ -44,6 +44,7 @@ add_executable(bloodborne-ounce
     ../launcher/bb_screen_switch.c
     ../launcher/bb_launcher_mods.c
     ../launcher/bb_launcher_online.c
+    ../launcher/bb_launcher_updater.c
     ../boot/bb_user_mods.c
     "${CMAKE_CURRENT_BINARY_DIR}/bb_build_label.c"
     ../boot/relocate.c

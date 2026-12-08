@@ -17,6 +17,7 @@
 
 #include "bb_launcher.h"
 #include "bb_launcher_online.h"
+#include "bb_launcher_updater.h"
 #include "bb_loading.h"
 #include "bb_screen.h"
 
@@ -58,7 +59,7 @@ static const devoptab_t quiet_dotab = {.name = "bbquiet", .write_r = quiet_write
 
 // There while the menu shows. Still there at the next start means that run ended inside
 // the menu (a crash), and the menu is skipped once, so a crash in it cannot repeat on every launch.
-#define OPEN_MARK "sdmc:/switch/bloodborne-ounce/logs/launcher-open.txt"
+#define OPEN_MARK "sdmc:/switch/sons-of-sparta-nx2/logs/launcher-open.txt"
 // The mark goes once the menu has shown this long, so closing the app from the HOME menu (which
 // ends the process at once) does not leave it behind.
 enum { OPEN_MARK_MS = 5000 };
@@ -164,7 +165,7 @@ static int run(BbLauncher *menu, Framebuffer *fb, PadState *pad, uint32_t *canva
         } else {
             changed_at = 0;
         }
-        bb_launcher_online_tick(menu); // the link's progress
+        bb_launcher_updater_tick(menu); // GitHub updater progress
         if (bb_launcher_dirty(menu)) {
             bb_launcher_draw(menu, canvas, WIDTH, HEIGHT, WIDTH);
         }
@@ -300,9 +301,8 @@ int bb_launcher_switch(const char *path, void (*report)(const char *format, ...)
         report("Launcher: skipped (out of memory)\n");
         return 1;
     }
-    // Online, after Settings and before the Cheats and Patches pages.
-    bb_launcher_online_add(menu, path, bb_switch_online_link ? bb_switch_online_link(bb_build_label) : NULL, 0,
-                           report);
+    // GitHub Auto-Updater (Beta / Official channels), right after Settings.
+    bb_launcher_updater_add(menu, path, bb_build_label, report);
     if (bb_launcher_extend) bb_launcher_extend(menu, 1);
 
     // The console leaves the screen to the menu, and takes it back after (the same screen).
@@ -314,7 +314,7 @@ int bb_launcher_switch(const char *path, void (*report)(const char *format, ...)
     if (!fb) {
         devoptab_list[STDOUT_FILENO] = console_stdout;
         consoleInit(NULL);
-        bb_launcher_online_end();
+        bb_launcher_updater_end();
         free(canvas);
         bb_launcher_destroy(menu);
         report("Launcher: skipped (no screen)\n");
@@ -324,7 +324,7 @@ int bb_launcher_switch(const char *path, void (*report)(const char *format, ...)
     if (open_mark) fclose(open_mark);
     const int result = run(menu, fb, &pad, canvas, report);
     remove(OPEN_MARK);
-    bb_launcher_online_end(); // the link's thread ends before anything else
+    bb_launcher_updater_end(); // stop updater thread & queue envSetNextLoad if relaunching
     free(canvas);
     const char *why = off ? "launcher = off, opened by holding L or R" : "launcher = on";
     if (result != BB_LAUNCHER_RESULT_GAME) bb_screen_close(); // the app ends: nothing follows
