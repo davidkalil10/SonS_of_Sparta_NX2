@@ -480,6 +480,11 @@ static int sos_posix_sem_reltimedwait(SosSem **sem, uint32_t usec)
 static int sos_posix_sem_post(SosSem **sem)
 {
     SosSem *s = sos_sem_unpack(sem);
+    static unsigned post_log = 0;
+    if (++post_log <= 20) {
+        fprintf(stderr, "SEM post #%u: arg=%p unpacked=%p val_before=%d\n",
+                post_log, (void *)sem, (void *)s, s ? s->value : -999);
+    }
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     ++s->value;
@@ -501,7 +506,12 @@ static int sos_posix_sem_getvalue(SosSem **sem, int32_t *sval)
 static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, int32_t init_count,
                                     int32_t max_count, const char *name)
 {
-    (void)flag; (void)name;
+    static unsigned init_log = 0;
+    if (++init_log <= 25) {
+        fprintf(stderr, "SCE_SEM init #%u: sem=%p flag=%d init=%d max=%d name=%s\n",
+                init_log, (void *)sem, flag, init_count, max_count,
+                (name && (uintptr_t)name > 0x10000u) ? name : "(null)");
+    }
     if (!sem || init_count < 0) {
         fprintf(stderr, "SEM scePthreadSemInit INVALID: sem=%p flag=%d init=%d max=%d\n",
                 (void *)sem, flag, init_count, max_count);
@@ -520,6 +530,12 @@ static int sos_sce_pthread_sem_destroy(SosSem **sem)
 
 static int sos_sce_pthread_sem_wait(SosSem **sem)
 {
+    SosSem *s = sos_sem_unpack(sem);
+    static unsigned wait_log = 0;
+    if (++wait_log <= 20) {
+        fprintf(stderr, "SCE_SEM wait #%u: arg=%p *arg=%p unpacked=%p val=%d\n",
+                wait_log, (void *)sem, sem ? (void *)*sem : NULL, (void *)s, s ? s->value : -999);
+    }
     return sos_posix_sem_wait(sem) == 0 ? 0 : (int)0x80020016u;
 }
 
