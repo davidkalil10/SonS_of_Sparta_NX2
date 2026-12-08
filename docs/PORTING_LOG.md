@@ -130,3 +130,31 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
 3. Fazer o primeiro boot real no Switch 2 e inspecionar `logs/sos-diagnostic.log` (principalmente chamadas a `sceKernelLoadStartModule` para `libfmod.prx` / plugins Unity e eventuais NIDs faltantes de `libkernel`/`libScePosix`/`libkernel_unity`).
+
+
+---
+
+## Fase 4: Bring-up Real no Switch 2 (Runs 1–12) & Auto-Updater
+
+Testes realizados no **Nintendo Switch 2** com **kaiHEN `20261201.1`** via Seedsow Lullaby (title override em *Split Fiction*, `9009 MiB` OverrideHeap, Vulkan 1.4 / NVK 26.2.2):
+
+### Marcos superados
+- **Crash pré-`main()` (`9be3699`):** `Common::FS::UserPaths` criava `sdmc:/switch/bloodborne-ounce/user` em construtor estático C++ antes do `main()`. Corrigido em `userAppInit()` definindo `BB_GPU_USER_DIR` para `sdmc:/switch/sons-of-sparta-nx2/user`.
+- **Suffix-agnostic NID matching (`eb7d10e`):** criado `bb_nid_eq()` ignorando sufixos `#<Lib>#<Mod>` em todos os módulos HLE.
+- **SSE4.2 / AVX `PCMP*STR*` no `bbcpu` (`d96e123`):** implementadas todas as 8 variantes (`PCMPISTRI`, `VPCMPISTRI`, `PCMPISTRM`, `VPCMPISTRM`, `PCMPESTRI`, `VPCMPESTRI`, `PCMPESTRM`, `VPCMPESTRM`) em `runner/bbcpu/src/cpu/interp_vec.c`.
+- **Restauração automática de stubs PLT do backport 5.05 (`5e58027`):** `Il2cppUserAssemblies.prx` possuía 6 slots PLT sobrescritos por `e9 ... cc*6` apontando para fora da imagem; `runtime_prepare.c` agora os restaura automaticamente em memória para `ff 25 <GOT>`.
+- **HLE Unity / POSIX / Kernel (`bb_switch_unity_hle.inc`, `bb_switch_file.c`, `bb_switch_ps4mem.c`):**
+  - Hooks de startup do `libc.prx` (`_sceKernelSetThreadDtors`, Atexit, ASan stubs, `sceLibcHeapGetTraceInfo`), `libSceDiscMap`, `scePthreadKey*` (TLS), `scePthreadOnce`, `EventFlags`, `scePthreadSem*` + `posix_sem_*`, aliases `libScePosix`, TSC/UUID/SystemService/UserService.
+  - Wrappers POSIX `open`/`close`/`read`/`lseek` e dispositivos virtuais `/dev/urandom`, `/dev/random`, `/dev/null`.
+  - `sceKernelDirectMemoryQuery`, `AvailableDirectMemorySize`, `AvailableFlexibleMemorySize`, `ConfiguredFlexibleMemorySize` e `msync`.
+- **Auto-Updater GitHub no Launcher (`7d7bd95`, `d6fe64b`, `634ebcd`):**
+  - Rebrand completo do launcher para **Sons of Sparta NX2** e página **Update** com canais **Beta** (release `beta`) e **Official** (`latest`).
+  - Download HTTPS via `mbedTLS` + `csrng` + validação `NRO0` + `romfsExit()` antes de substituir o `.nro` no SD e reiniciar via `envSetNextLoad`.
+
+### Marco Histórico — Run 12
+No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Util.prx`, `Il2cppUserAssemblies.prx`) retornaram `0`**, o jogo entrou no `eboot.bin` (`+0x13550`), inicializou o **FIOS2** (`SDK 0x12508001`), criou as threads `SceFiosCallback`, `SceFiosIO` e `SceFiosIO /`, imprimiu o banner real da **Unity Engine** (`LAUNCHER CONTROL`), abriu e leu `/app0/media/boot.config`, e parou exatamente em `sceKernelLoadStartModule` (`wzvqT4UqKX8`).
+
+### Próximo passo — Carga Dinâmica de Módulos (`sceKernelLoadStartModule` / `sceKernelDlsym`)
+- Implementada a tabela de exports dos módulos pré-linkados em `BbBoot` (`runtime_prepare.h` / `runtime_prepare.c`) com cálculo nativo de PS4 NID (SHA-1 + salt PS4) em `bb_switch_unity_hle.inc`.
+- `sceKernelLoadStartModule` (`wzvqT4UqKX8`) resolve módulos já linkados (`PS4Util.prx`, `Il2cppUserAssemblies.prx`, `libc.prx`, `libSceFios2.prx`, case-insensitive) e registra em log qualquer PRX adicional solicitado pela Unity.
+- `sceKernelDlsym` (`LwG8g3niqwA`) resolve símbolos pelo NID diretamente na imagem guest e `sceKernelStopUnloadModule` (`QKd0qM58Qes`) retorna sucesso.

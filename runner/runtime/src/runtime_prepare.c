@@ -299,7 +299,7 @@ static int init_env_is_ret(const char *game_dir, int *result, char *error, size_
 
 void bb_boot_free(BbBoot *boot) {
     free(boot->loads), free(boot->names), free(boot->relocs), free(boot->image);
-    free(boot->modules), free(boot->bindings);
+    free(boot->modules), free(boot->bindings), free(boot->exports);
     memset(boot, 0, sizeof(*boot));
 }
 
@@ -956,6 +956,18 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
             export_list = grown_exports;
             export_list[export_count] = (struct Export){base + s->value, s->type == 1 ? 2 : 1};
             if (map_put(&exports, s->identity, (int64_t)export_count++) < 0) goto oom;
+            const char *nid_sep = strchr(s->name, '#');
+            const size_t nid_len = nid_sep ? (size_t)(nid_sep - s->name) : strlen(s->name);
+            if (nid_len == 11) {
+                struct BbBootExport *grown_boot_exports = realloc(boot->exports, (boot->export_count + 1) * sizeof(*grown_boot_exports));
+                if (!grown_boot_exports) goto oom;
+                boot->exports = grown_boot_exports;
+                boot->exports[boot->export_count].module_index = (uint32_t)boot->module_count;
+                memcpy(boot->exports[boot->export_count].nid, s->name, 11);
+                boot->exports[boot->export_count].nid[11] = '\0';
+                boot->exports[boot->export_count].address = base + s->value;
+                boot->export_count++;
+            }
             char nid_key[256];
             snprintf(nid_key, sizeof(nid_key), "%.*s\x1f%s", (int)(strchr(s->name, '#') - s->name), s->name, s->library);
             const int64_t at = map_find(&by_nid, nid_key);
@@ -998,9 +1010,12 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
         struct BbBootModule *table = realloc(boot->modules, (boot->module_count + 1) * sizeof(*table));
         if (!table) goto oom;
         boot->modules = table;
-        boot->modules[boot->module_count++] = (struct BbBootModule){
+        struct BbBootModule *mod_entry = &boot->modules[boot->module_count++];
+        *mod_entry = (struct BbBootModule){
             base, modsize, base + (has_init ? init : 0), tls ? base + tls->vaddr : 0, tls ? tls->memsz : 0,
-            tls ? tls->filesz : 0, module_id};
+            tls ? tls->filesz : 0, module_id, {0}};
+        const char *base_name = strrchr(file, '/');
+        snprintf(mod_entry->name, sizeof(mod_entry->name), "%s", base_name ? base_name + 1 : file);
         base = (base + modsize + 65535) & ~(uint64_t)65535;
         module_free(&m);
     }

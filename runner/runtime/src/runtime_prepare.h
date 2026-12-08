@@ -26,10 +26,12 @@ typedef struct {
      * resolve natively, the executable's process parameters and TLS. */
     int linked;
     uint64_t procparam, main_tls[4]; /* main_tls: vaddr, filesz, memsz, align */
-    struct BbBootModule { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } *modules;
+    struct BbBootModule { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; char name[64]; } *modules;
     size_t module_count;
     struct BbBootBinding { uint64_t index, address, kind; } *bindings;
     size_t binding_count;
+    struct BbBootExport { uint32_t module_index; char nid[12]; uint64_t address; } *exports;
+    size_t export_count;
 } BbBoot;
 
 /* Reads GAME_DIR/eboot.bin (a plaintext SELF or ELF) and sce_module/libc.prx. 0 on success; else

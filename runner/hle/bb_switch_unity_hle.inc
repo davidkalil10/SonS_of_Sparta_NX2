@@ -465,6 +465,219 @@ static int sos_pthread_getschedparam(uintptr_t tid, int *policy, int *param)
 static int sos_sched_prio_max(int policy) { (void)policy; return 767; }
 static int sos_sched_prio_min(int policy) { (void)policy; return 256; }
 
+/* ---- Dynamic module loading (sceKernelLoadStartModule / sceKernelDlsym) ---- */
+
+#define SOS_MAX_LINKED_MODULES 32
+typedef struct {
+    char name[64];
+} SosLinkedModule;
+
+typedef struct {
+    uint32_t module_index;
+    char nid[12];
+    uint64_t address;
+} SosLinkedExport;
+
+static uintptr_t sos_linked_image_base = 0;
+static SosLinkedModule sos_linked_modules[SOS_MAX_LINKED_MODULES];
+static size_t sos_linked_module_count = 0;
+static SosLinkedExport *sos_linked_exports = NULL;
+static size_t sos_linked_export_count = 0;
+static size_t sos_linked_export_cap = 0;
+
+void bb_switch_hle_register_linked_module(BbSwitchHle *hle, uintptr_t image_base,
+                                          const char *name)
+{
+    (void)hle;
+    if (image_base) sos_linked_image_base = image_base;
+    if (!name || sos_linked_module_count >= SOS_MAX_LINKED_MODULES) return;
+    snprintf(sos_linked_modules[sos_linked_module_count].name,
+             sizeof(sos_linked_modules[0].name), "%s", name);
+    sos_linked_module_count++;
+}
+
+void bb_switch_hle_add_linked_export(BbSwitchHle *hle, uint32_t module_index,
+                                     const char nid[12], uint64_t address)
+{
+    (void)hle;
+    if (!nid) return;
+    if (sos_linked_export_count == sos_linked_export_cap) {
+        size_t next = sos_linked_export_cap ? sos_linked_export_cap * 2 : 1024;
+        SosLinkedExport *grown = (SosLinkedExport *)realloc(
+            sos_linked_exports, next * sizeof(*grown));
+        if (!grown) return;
+        sos_linked_exports = grown;
+        sos_linked_export_cap = next;
+    }
+    SosLinkedExport *e = &sos_linked_exports[sos_linked_export_count++];
+    e->module_index = module_index;
+    memcpy(e->nid, nid, 11);
+    e->nid[11] = '\0';
+    e->address = address;
+}
+
+static uint32_t sos_rol32(uint32_t v, unsigned n)
+{
+    return (v << n) | (v >> (32u - n));
+}
+
+static void sos_sha1(const uint8_t *msg, size_t len, uint8_t out[20])
+{
+    uint32_t h0 = 0x67452301u, h1 = 0xEFCDAB89u, h2 = 0x98BADCFEu;
+    uint32_t h3 = 0x10325476u, h4 = 0xC3D2E1F0u;
+    const size_t total = ((len + 9u + 63u) / 64u) * 64u;
+    uint8_t buf[1024];
+    if (total > sizeof(buf)) { memset(out, 0, 20); return; }
+    memset(buf, 0, total);
+    memcpy(buf, msg, len);
+    buf[len] = 0x80;
+    const uint64_t bits = (uint64_t)len * 8u;
+    for (int i = 0; i < 8; ++i)
+        buf[total - 1 - i] = (uint8_t)(bits >> (8 * i));
+    for (size_t off = 0; off < total; off += 64) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; ++i) {
+            const uint8_t *p = buf + off + i * 4;
+            w[i] = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+                   ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+        }
+        for (int i = 16; i < 80; ++i)
+            w[i] = sos_rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+        for (int i = 0; i < 80; ++i) {
+            uint32_t f, k;
+            if (i < 20)      { f = (b & c) | ((~b) & d); k = 0x5A827999u; }
+            else if (i < 40) { f = b ^ c ^ d;            k = 0x6ED9EBA1u; }
+            else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCu; }
+            else             { f = b ^ c ^ d;            k = 0xCA62C1D6u; }
+            const uint32_t t = sos_rol32(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = sos_rol32(b, 30); b = a; a = t;
+        }
+        h0 += a; h1 += b; h2 += c; h3 += d; h4 += e;
+    }
+    const uint32_t hs[5] = { h0, h1, h2, h3, h4 };
+    for (int i = 0; i < 5; ++i) {
+        out[i * 4 + 0] = (uint8_t)(hs[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(hs[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(hs[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)(hs[i]);
+    }
+}
+
+static void sos_compute_ps4_nid(const char *symbol, char out[12])
+{
+    static const uint8_t salt[16] = {
+        0x51, 0x8d, 0x64, 0xa6, 0x35, 0xde, 0xd8, 0xc1,
+        0xe6, 0xb0, 0x39, 0xb1, 0xc3, 0xe5, 0x52, 0x30
+    };
+    static const char alpha[65] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
+    uint8_t input[544];
+    size_t slen = strlen(symbol);
+    if (slen > sizeof(input) - sizeof(salt)) slen = sizeof(input) - sizeof(salt);
+    memcpy(input, symbol, slen);
+    memcpy(input + slen, salt, sizeof(salt));
+    uint8_t digest[20];
+    sos_sha1(input, slen + sizeof(salt), digest);
+    uint64_t val = 0;
+    for (int i = 7; i >= 0; --i)
+        val = (val << 8) | (uint64_t)digest[i];
+    for (int i = 0; i < 10; ++i)
+        out[i] = alpha[(val >> (58 - 6 * i)) & 63u];
+    out[10] = alpha[(val & 15u) << 2];
+    out[11] = '\0';
+}
+
+static int sos_strieq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return 0;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int sos_kernel_load_start_module(const char *path, size_t args,
+                                        const void *argp, uint32_t flags,
+                                        const void *opt, int *res)
+{
+    (void)argp; (void)opt;
+    if (res) *res = 0;
+    char msg[320];
+    if (!path) {
+        diagnostic("DYNLIB: sceKernelLoadStartModule(NULL) -> EINVAL\n");
+        return (int)0x80020016u;
+    }
+    const char *base = strrchr(path, '/');
+    const char *bslash = strrchr(path, '\\');
+    if (bslash && (!base || bslash > base)) base = bslash;
+    base = base ? base + 1 : path;
+    for (size_t i = 0; i < sos_linked_module_count; ++i) {
+        if (sos_strieq(base, sos_linked_modules[i].name)) {
+            snprintf(msg, sizeof(msg),
+                     "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> handle %zu (pre-linked %s)\n",
+                     path, args, flags, i + 1, sos_linked_modules[i].name);
+            diagnostic(msg);
+            return (int)(i + 1);
+        }
+    }
+    snprintf(msg, sizeof(msg),
+             "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> ENOENT\n",
+             path, args, flags);
+    diagnostic(msg);
+    return (int)0x80020002u; /* SCE_KERNEL_ERROR_ENOENT */
+}
+
+static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
+{
+    char msg[320];
+    if (!symbol || !addrp || handle <= 0 || (size_t)handle > sos_linked_module_count) {
+        snprintf(msg, sizeof(msg),
+                 "DYNLIB: sceKernelDlsym(h=%d, sym=%s) -> EINVAL\n",
+                 handle, symbol ? symbol : "(null)");
+        diagnostic(msg);
+        return (int)0x80020016u;
+    }
+    char nid[12];
+    sos_compute_ps4_nid(symbol, nid);
+    const uint32_t mod_idx = (uint32_t)(handle - 1);
+    const size_t symlen = strlen(symbol);
+    for (size_t i = 0; i < sos_linked_export_count; ++i) {
+        if (sos_linked_exports[i].module_index != mod_idx) continue;
+        if (memcmp(sos_linked_exports[i].nid, nid, 11) == 0 ||
+            (symlen == 11 && memcmp(sos_linked_exports[i].nid, symbol, 11) == 0)) {
+            void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
+            *addrp = addr;
+            snprintf(msg, sizeof(msg),
+                     "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
+                     handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
+            diagnostic(msg);
+            return 0;
+        }
+    }
+    *addrp = NULL;
+    snprintf(msg, sizeof(msg),
+             "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> NOT FOUND\n",
+             handle, sos_linked_modules[mod_idx].name, symbol, nid);
+    diagnostic(msg);
+    return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
+}
+
+static int sos_kernel_stop_unload_module(int handle, size_t args,
+                                         const void *argp, uint32_t flags,
+                                         const void *opt, int *res)
+{
+    (void)args; (void)argp; (void)flags; (void)opt;
+    if (res) *res = 0;
+    char msg[160];
+    snprintf(msg, sizeof(msg), "DYNLIB: sceKernelStopUnloadModule(h=%d) -> 0\n", handle);
+    diagnostic(msg);
+    return 0;
+}
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -580,5 +793,9 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "ih4CD9-gghM")) return (uintptr_t)sos_kernel_noop_ok; // ftruncate
     if (bb_nid_eq(name, "14bOACANTBo")) return (uintptr_t)sos_pthread_once;   // scePthreadOnce
     if (bb_nid_eq(name, "mpxAdqW7dKY")) return (uintptr_t)sos_kernel_noop_ok; // libkernel_cpumode_platform
+    // Dynamic module loading
+    if (bb_nid_eq(name, "wzvqT4UqKX8")) return (uintptr_t)sos_kernel_load_start_module; // sceKernelLoadStartModule
+    if (bb_nid_eq(name, "LwG8g3niqwA")) return (uintptr_t)sos_kernel_dlsym;             // sceKernelDlsym
+    if (bb_nid_eq(name, "QKd0qM58Qes")) return (uintptr_t)sos_kernel_stop_unload_module; // sceKernelStopUnloadModule
     return 0;
 }

@@ -1926,6 +1926,7 @@ int main(int argc, char **argv)
                                ? image + stage.boot.procparam : NULL);
     for (size_t i = 0; i < stage.boot.module_count; ++i) {
         const struct BbBootModule *module = &stage.boot.modules[i];
+        bb_switch_hle_register_linked_module(&hle, (uintptr_t)image, module->name);
         if (!module->tls_module) continue;
         if (module->tls_address >= stage.boot.size ||
             module->tls_filesz > stage.boot.size - module->tls_address ||
@@ -1936,6 +1937,11 @@ int main(int argc, char **argv)
             snprintf(error, sizeof(error), "invalid linked module %zu TLS", i);
             goto done;
         }
+    }
+    for (size_t i = 0; i < stage.boot.export_count; ++i) {
+        bb_switch_hle_add_linked_export(&hle, stage.boot.exports[i].module_index,
+                                        stage.boot.exports[i].nid,
+                                        stage.boot.exports[i].address);
     }
 
     if (stage.boot.name_count > UINT32_MAX ||

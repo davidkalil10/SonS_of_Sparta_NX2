@@ -138,6 +138,10 @@ int bb_switch_hle_set_module_tls(BbSwitchHle *hle, unsigned module,
                                  const void *data, uint64_t filesz,
                                  uint64_t memsz);
 void bb_switch_hle_set_procparam(BbSwitchHle *hle, void *procparam);
+void bb_switch_hle_register_linked_module(BbSwitchHle *hle, uintptr_t image_base,
+                                          const char *name);
+void bb_switch_hle_add_linked_export(BbSwitchHle *hle, uint32_t module_index,
+                                     const char nid[12], uint64_t address);
 // Copies the last successfully registered NP policy. Returns 0 before registration.
 int bb_switch_hle_get_np_content_policy(const BbSwitchHle *hle,
                                         BbSwitchNpContentPolicy *out);
