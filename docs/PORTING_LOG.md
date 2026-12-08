@@ -123,6 +123,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 11 (`d6fe64b`):** `scePthreadOnce` funcionou de primeira! O Unity alocou mais 1 MiB de Direct Memory (`256 MiB`) e parou em `BHouLQzh0X0` (`sceKernelDirectMemoryQuery`).
   - **Ação feita:** Implementado `sceKernelDirectMemoryQuery` real em `runner/ps4mem/bb_switch_ps4mem.c` (varrendo `m->blocks[]` com suporte a `FIND_NEXT`), além de `sceKernelAvailableFlexibleMemorySize`, `sceKernelConfiguredFlexibleMemorySize`, `sceKernelAvailableDirectMemorySize` e `msync`.
 
+- **Erro 4 (Auto-Updater: `Could not replace NRO on SD card`):** O download HTTPS (18,4 MB) + validação `NRO0` funcionaram de primeira, mas o Horizon OS mantém um handle aberto no `.nro` em execução enquanto `romfsInit()` está montado, impedindo `remove`/`rename`.
+  - **Correção:** Adicionado `romfsExit()` antes de substituir `sons-of-sparta-nx2.nro` em `runner/launcher/bb_launcher_updater.c`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

@@ -509,9 +509,12 @@ static void *updater_worker(void *arg)
     }
 
     set_status(UPD_WORKING, "Installing update...", "Replacing sons-of-sparta-nx2.nro");
+    // Horizon keeps an open handle to the running NRO while romfs is mounted; unmount first.
+    romfsExit();
     remove(UPDATER_NRO_PATH);
     if (rename(UPDATER_TMP_PATH, UPDATER_NRO_PATH) != 0) {
-        say("Updater: rename failed\n");
+        romfsInit();
+        say("Updater: rename failed (errno=%d)\n", errno);
         set_status(UPD_FAILED, "Install failed", "Could not replace NRO on SD card.");
         goto net_done;
     }
