@@ -131,6 +131,161 @@ static int sos_discmap_block_range(char *path, int64_t offset, int64_t nbytes,
     return 0;
 }
 
+// ---- Time / TSC / UUID / System / UserService ----
+static uint64_t sos_get_tsc_freq(void) { return 1600000000ULL; }
+
+static uint64_t sos_get_process_time_counter_freq(void) { return 1000000000ULL; }
+
+static uint64_t sos_get_process_time_counter(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static int sos_uuid_create(uint8_t *out)
+{
+    if (!out) return (int)0x80020016u;
+    uint64_t t = sos_get_process_time_counter();
+    for (int i = 0; i < 16; ++i) {
+        t = t * 6364136223846793005ULL + 1442695040888963407ULL;
+        out[i] = (uint8_t)(t >> 32);
+    }
+    out[6] = (uint8_t)((out[6] & 0x0F) | 0x40);
+    out[8] = (uint8_t)((out[8] & 0x3F) | 0x80);
+    return 0;
+}
+
+static int sos_pthread_getthreadid(void)
+{
+    return (int)((uintptr_t)pthread_self() & 0x7FFFFFFF);
+}
+
+static int sos_user_get_color(int32_t user_id, int32_t *color)
+{
+    (void)user_id;
+    if (color) *color = 0;
+    return 0;
+}
+
+static int sos_system_safe_area(float *ratio)
+{
+    if (ratio) *ratio = 1.0f;
+    return 0;
+}
+
+static int sos_system_param_string(int32_t param_id, char *buf, size_t max_size)
+{
+    (void)param_id;
+    if (buf && max_size) snprintf(buf, max_size, "Player");
+    return 0;
+}
+
+// ---- PS4 EventFlag (used by Unity job/render threads) ----
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    uint64_t pattern;
+    int canceled;
+} SosEventFlag;
+
+static int sos_ef_create(SosEventFlag **out_ef, const char *name, uint32_t attr,
+                         uint64_t init_pattern, const void *opt)
+{
+    (void)name; (void)attr; (void)opt;
+    if (!out_ef) return (int)0x80020016u;
+    SosEventFlag *ef = (SosEventFlag *)calloc(1, sizeof(*ef));
+    if (!ef) return (int)0x8002000cu;
+    pthread_mutex_init(&ef->lock, NULL);
+    pthread_cond_init(&ef->cond, NULL);
+    ef->pattern = init_pattern;
+    *out_ef = ef;
+    return 0;
+}
+
+static int sos_ef_delete(SosEventFlag *ef)
+{
+    if (!ef) return (int)0x80020016u;
+    pthread_cond_destroy(&ef->cond);
+    pthread_mutex_destroy(&ef->lock);
+    free(ef);
+    return 0;
+}
+
+static int sos_ef_set(SosEventFlag *ef, uint64_t bit_pattern)
+{
+    if (!ef) return (int)0x80020016u;
+    pthread_mutex_lock(&ef->lock);
+    ef->pattern |= bit_pattern;
+    pthread_cond_broadcast(&ef->cond);
+    pthread_mutex_unlock(&ef->lock);
+    return 0;
+}
+
+static int sos_ef_clear(SosEventFlag *ef, uint64_t bit_pattern)
+{
+    if (!ef) return (int)0x80020016u;
+    pthread_mutex_lock(&ef->lock);
+    ef->pattern &= bit_pattern;
+    pthread_mutex_unlock(&ef->lock);
+    return 0;
+}
+
+static int sos_ef_cancel(SosEventFlag *ef, uint64_t set_pattern, int *num_wait_threads)
+{
+    if (!ef) return (int)0x80020016u;
+    pthread_mutex_lock(&ef->lock);
+    ef->pattern = set_pattern;
+    ef->canceled = 1;
+    if (num_wait_threads) *num_wait_threads = 0;
+    pthread_cond_broadcast(&ef->cond);
+    pthread_mutex_unlock(&ef->lock);
+    return 0;
+}
+
+static int sos_ef_match(uint64_t cur, uint64_t want, uint32_t mode)
+{
+    // bit 0 = OR (0x02), else AND (0x01)
+    if (mode & 0x02u) return (cur & want) != 0;
+    return (cur & want) == want;
+}
+
+static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mode,
+                       uint64_t *result_pat, uint32_t *timeout_us)
+{
+    if (!ef || !bit_pattern) return (int)0x80020016u;
+    pthread_mutex_lock(&ef->lock);
+    int rc = 0;
+    struct timespec deadline = {0};
+    int has_timeout = (timeout_us != NULL);
+    if (has_timeout) {
+        clock_gettime(CLOCK_REALTIME, &deadline);
+        uint64_t ns = (uint64_t)deadline.tv_nsec + (uint64_t)(*timeout_us) * 1000ULL;
+        deadline.tv_sec += (time_t)(ns / 1000000000ULL);
+        deadline.tv_nsec = (long)(ns % 1000000000ULL);
+    }
+    while (!ef->canceled && !sos_ef_match(ef->pattern, bit_pattern, wait_mode)) {
+        if (has_timeout) {
+            int w = pthread_cond_timedwait(&ef->cond, &ef->lock, &deadline);
+            if (w == ETIMEDOUT) {
+                if (timeout_us) *timeout_us = 0;
+                rc = (int)0x8002003cu; // SCE_KERNEL_ERROR_ETIMEDOUT
+                break;
+            }
+        } else {
+            pthread_cond_wait(&ef->cond, &ef->lock);
+        }
+    }
+    if (ef->canceled) rc = (int)0x80020059u; // ECANCELED
+    if (result_pat) *result_pat = ef->pattern;
+    if (rc == 0) {
+        if (wait_mode & 0x10u) ef->pattern = 0;            // CLEAR_ALL
+        else if (wait_mode & 0x20u) ef->pattern &= ~bit_pattern; // CLEAR_PAT
+    }
+    pthread_mutex_unlock(&ef->lock);
+    return rc;
+}
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -186,5 +341,24 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "f7KBOafysXo")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelGetModuleInfoFromAddr
     if (bb_nid_eq(name, "OMDRKKAZ8I4")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseException
     if (bb_nid_eq(name, "zE-wXIZjLoM")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseExceptionOnReleaseMode
+    // Time / TSC / UUID / EventFlags / Unity SystemService & UserService
+    if (bb_nid_eq(name, "1j3S3n-tTW4")) return (uintptr_t)sos_get_tsc_freq;
+    if (bb_nid_eq(name, "BNowx2l588E")) return (uintptr_t)sos_get_process_time_counter_freq;
+    if (bb_nid_eq(name, "fgxnMeTNUtY")) return (uintptr_t)sos_get_process_time_counter;
+    if (bb_nid_eq(name, "Xjoosiw+XPI")) return (uintptr_t)sos_uuid_create;
+    if (bb_nid_eq(name, "EI-5-jlq2dE")) return (uintptr_t)sos_pthread_getthreadid;
+    if (bb_nid_eq(name, "wVwPU50pS1c")) return (uintptr_t)sos_kernel_noop_ok;  // sceAudioOutSetMixLevelPadSpk
+    if (bb_nid_eq(name, "lUoqwTQu4Go")) return (uintptr_t)sos_user_get_color;
+    if (bb_nid_eq(name, "1n37q1Bvc5Y")) return (uintptr_t)sos_system_safe_area;
+    if (bb_nid_eq(name, "SsC-m-S9JTA")) return (uintptr_t)sos_system_param_string;
+    if (bb_nid_eq(name, "Mr1IgQaRff0")) return (uintptr_t)sos_kernel_noop_ok;  // sceSystemServiceDisablePersonalEyeToEyeDistanceSetting
+    if (bb_nid_eq(name, "XbbJC3E+L5M")) return (uintptr_t)sos_kernel_noop_ok;  // sceSystemServicePowerTick
+    if (bb_nid_eq(name, "3s8cHiCBKBE")) return (uintptr_t)sos_kernel_noop_ok;  // sceSystemServiceReportAbnormalTermination
+    if (bb_nid_eq(name, "BpFoboUJoZU")) return (uintptr_t)sos_ef_create;       // sceKernelCreateEventFlag
+    if (bb_nid_eq(name, "8mql9OcQnd4")) return (uintptr_t)sos_ef_delete;       // sceKernelDeleteEventFlag
+    if (bb_nid_eq(name, "IOnSvHzqu6A")) return (uintptr_t)sos_ef_set;          // sceKernelSetEventFlag
+    if (bb_nid_eq(name, "7uhBFWRAS60")) return (uintptr_t)sos_ef_clear;        // sceKernelClearEventFlag
+    if (bb_nid_eq(name, "PZku4ZrXJqg")) return (uintptr_t)sos_ef_cancel;       // sceKernelCancelEventFlag
+    if (bb_nid_eq(name, "JTvBflhYazQ")) return (uintptr_t)sos_ef_wait;         // sceKernelWaitEventFlag
     return 0;
 }

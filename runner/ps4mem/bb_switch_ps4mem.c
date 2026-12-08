@@ -745,6 +745,18 @@ void bb_switch_ps4mem_set_gpu_hooks(BbSwitchPs4Mem *m, BbSwitchPs4GpuHook map,
     free(spans);
 }
 
+static int32_t direct_allocate_main(uint64_t size, uint64_t alignment,
+                                    int32_t memory_type, int64_t *out_addr)
+{
+    return direct_allocate(0, (int64_t)direct_size(), size, alignment, memory_type, out_addr);
+}
+
+static int32_t set_virtual_range_name(void *addr, size_t len, const char *name)
+{
+    (void)addr; (void)len; (void)name;
+    return 0;
+}
+
 uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
 {
     if (!nid || is_data || !context || context != active_memory) return 0;
@@ -752,7 +764,11 @@ uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
     NID("pO96TwzOm5E#p#J", direct_size);
     NID("rTXw65xmLIA#p#J", direct_allocate);
     NID("L-Q3LEjIbgA#p#J", direct_map);
+    NID("NcaWUxfMNIQ#p#J", direct_map_named);
+    NID("B+vc2AO2Zrc#p#J", direct_allocate_main);
     NID("MBuItvba6z8#p#J", direct_release);
+    NID("hwVSPCmp5tM#p#J", direct_release);
+    NID("DGMG3JshrZU#p#J", set_virtual_range_name);
     NID("cQke9UuBQOk#p#J", direct_unmap);
     NID("IWIBBdTHit4#p#J", map_flexible);
     NID("mL8NDH86iQI#p#J", map_flexible_named);

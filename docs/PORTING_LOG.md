@@ -86,6 +86,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 3 (`6df10e5`):** Passou `sceKernelGetSanitizerNewReplaceExternal` (50 ms de código JIT em `libc.prx`, funções faltantes caíram de 344 → 326) e parou em `NWtTN10cJzE` (`sceLibcHeapGetTraceInfo` em `libSceLibcInternalExt`).
   - **Ação feita:** Adicionados `sceLibcHeapGetTraceInfo`, `sceDiscMapRequestToBlockRangeWithoutBitmap` (`fJgP+wqifno`, conforme `shadPS4`), `sceSysmoduleLoadModuleInternalWithArg`, `sceKernelInternalMemoryGetModuleSegmentInfo`, `sceKernelGetModuleInfoForUnwind`, `sceKernelGetModuleInfoFromAddr` e `sceKernelDebugRaiseException*`.
 
+- **Run 4 (`c6b3a9b`):** **MARCO 2!** `libc.prx` terminou a inicialização e o jogo já alocou **256 MiB de Direct Memory PS4** (`MEMORY: PS4 direct memory: 256 MiB at 0 MiB`), parando em `DGMG3JshrZU` (`sceKernelSetVirtualRangeName`).
+  - **Ação feita:** Ligados em `bb_switch_ps4mem.c` `sceKernelSetVirtualRangeName` (`DGMG3JshrZU`), `sceKernelMapNamedDirectMemory` (`NcaWUxfMNIQ`), `sceKernelAllocateMainDirectMemory` (`B+vc2AO2Zrc`) e `sceKernelCheckedReleaseDirectMemory` (`hwVSPCmp5tM`); e em `bb_switch_unity_hle.inc` implementados **PS4 EventFlags** completos (`Create`/`Delete`/`Set`/`Clear`/`Cancel`/`Wait`), `sceKernelGetTscFrequency`, `sceKernelGetProcessTimeCounter`/`Frequency`, `sceKernelUuidCreate`, `scePthreadGetthreadid`, `sceAudioOutSetMixLevelPadSpk`, `sceUserServiceGetUserColor` e `sceSystemService*`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
