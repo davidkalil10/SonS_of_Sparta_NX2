@@ -1061,6 +1061,8 @@ uintptr_t bb_switch_hle_resolve_native(const char *nid, int is_data,
     return 0;
 }
 
+#include "bb_switch_unity_hle.inc"
+
 #define EXPORT(nid, function) if (bb_nid_eq(name, nid)) return (uintptr_t)(function)
 
 uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
@@ -1219,6 +1221,10 @@ uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
     EXPORT("k+AXqu2-eBc#I#J", guest_getpagesize);
     EXPORT("k+AXqu2-eBc#p#J", guest_getpagesize);
     EXPORT("6XG4B33N09g#p#J", guest_sched_yield);
+    {
+        const uintptr_t unity = bb_switch_unity_hle_resolve(name);
+        if (unity) return unity;
+    }
     return bb_switch_hle_rtc_resolve(name);
 }
 

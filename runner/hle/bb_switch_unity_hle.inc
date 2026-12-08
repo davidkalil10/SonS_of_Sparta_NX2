@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Additional PS4 libkernel / libScePosix / libkernel_unity HLE exports
+// required for Unity 2022 LTS (God of War: Sons of Sparta — CUSA57767).
+
+#include <pthread.h>
+#include <time.h>
+
+enum { SOS_PTHREAD_KEY_MAX = 256 };
+static pthread_mutex_t sos_key_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t sos_keys[SOS_PTHREAD_KEY_MAX];
+static uint8_t sos_key_used[SOS_PTHREAD_KEY_MAX];
+
+static void sos_set_thread_dtors(uintptr_t fn) { (void)fn; }
+static void sos_set_thread_atexit_count(uintptr_t fn) { (void)fn; }
+static void sos_set_thread_atexit_report(uintptr_t fn) { (void)fn; }
+static void sos_pthread_cxa_finalize(uintptr_t dso) { (void)dso; }
+
+static int sos_pthread_key_create(int32_t *out_key, uintptr_t destructor)
+{
+    (void)destructor;
+    if (!out_key) return 22; // EINVAL
+    pthread_mutex_lock(&sos_key_lock);
+    for (int32_t i = 0; i < SOS_PTHREAD_KEY_MAX; ++i) {
+        if (!sos_key_used[i]) {
+            if (pthread_key_create(&sos_keys[i], NULL) == 0) {
+                sos_key_used[i] = 1;
+                *out_key = i;
+                pthread_mutex_unlock(&sos_key_lock);
+                return 0;
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&sos_key_lock);
+    return 11; // EAGAIN
+}
+
+static int sos_pthread_key_delete(int32_t key)
+{
+    if (key < 0 || key >= SOS_PTHREAD_KEY_MAX) return 22;
+    pthread_mutex_lock(&sos_key_lock);
+    if (sos_key_used[key]) {
+        pthread_key_delete(sos_keys[key]);
+        sos_key_used[key] = 0;
+        pthread_mutex_unlock(&sos_key_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&sos_key_lock);
+    return 22;
+}
+
+static int sos_pthread_setspecific(int32_t key, void *value)
+{
+    if (key < 0 || key >= SOS_PTHREAD_KEY_MAX || !sos_key_used[key]) return 22;
+    return pthread_setspecific(sos_keys[key], value);
+}
+
+static void *sos_pthread_getspecific(int32_t key)
+{
+    if (key < 0 || key >= SOS_PTHREAD_KEY_MAX || !sos_key_used[key]) return NULL;
+    return pthread_getspecific(sos_keys[key]);
+}
+
+static int sos_kernel_is_neo_mode(void) { return 0; }
+static int sos_kernel_get_cpumode(void) { return 0; }
+static int sos_kernel_get_cpumode_game(void) { return 0; }
+
+static int sos_kernel_get_sdk_version(int32_t *out_ver)
+{
+    if (out_ver) *out_ver = 0x05050000;
+    return 0;
+}
+
+static int sos_kernel_get_process_name(char *out)
+{
+    if (out) snprintf(out, 32, "eboot.bin");
+    return 0;
+}
+
+static const char *sos_kernel_get_sandbox_word(void)
+{
+    static const char word[] = "0000000000";
+    return word;
+}
+
+static int sos_kernel_noop_ok(void) { return 0; }
+static int sos_getpid(void) { return 1; }
+static uintptr_t sos_signal_stub(int sig, uintptr_t handler) { (void)sig; (void)handler; return 0; }
+
+static int sos_nanosleep(const struct timespec *req, struct timespec *rem)
+{
+    if (!req) return -1;
+    return nanosleep(req, rem);
+}
+
+static uintptr_t bb_switch_unity_hle_resolve(const char *name)
+{
+    if (!name) return 0;
+    // libc.prx startup & thread atexit hooks
+    if (bb_nid_eq(name, "rNhWz+lvOMU")) return (uintptr_t)sos_set_thread_dtors;
+    if (bb_nid_eq(name, "pB-yGZ2nQ9o")) return (uintptr_t)sos_set_thread_atexit_count;
+    if (bb_nid_eq(name, "WhCc1w3EhSI")) return (uintptr_t)sos_set_thread_atexit_report;
+    if (bb_nid_eq(name, "kbw4UHHSYy0")) return (uintptr_t)sos_pthread_cxa_finalize;
+    // pthread keys (TLS)
+    if (bb_nid_eq(name, "geDaqgH9lTg")) return (uintptr_t)sos_pthread_key_create;
+    if (bb_nid_eq(name, "PrdHuuDekhY")) return (uintptr_t)sos_pthread_key_delete;
+    if (bb_nid_eq(name, "+BzXYkqYeLE")) return (uintptr_t)sos_pthread_setspecific;
+    if (bb_nid_eq(name, "eoht7mQOCmo")) return (uintptr_t)sos_pthread_getspecific;
+    // kernel / Unity queries & memory stubs
+    if (bb_nid_eq(name, "WslcK1FQcGI")) return (uintptr_t)sos_kernel_is_neo_mode;
+    if (bb_nid_eq(name, "VOx8NGmHXTs")) return (uintptr_t)sos_kernel_get_cpumode;
+    if (bb_nid_eq(name, "F9LZ1EbJnfo")) return (uintptr_t)sos_kernel_get_cpumode_game;
+    if (bb_nid_eq(name, "WB66evu8bsU")) return (uintptr_t)sos_kernel_get_sdk_version;
+    if (bb_nid_eq(name, "97DL5SGOeCQ")) return (uintptr_t)sos_kernel_get_sdk_version;
+    if (bb_nid_eq(name, "fUJRLEbJOuQ")) return (uintptr_t)sos_kernel_get_process_name;
+    if (bb_nid_eq(name, "JGfTMBOdUJo")) return (uintptr_t)sos_kernel_get_sandbox_word;
+    if (bb_nid_eq(name, "VjBtg5Btl94")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "vSMAm3cxYTY")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMprotect
+    if (bb_nid_eq(name, "3k6kx-zOOSQ")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMlock
+    if (bb_nid_eq(name, "xQIIfJ860sk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMunlock
+    if (bb_nid_eq(name, "WkwEd3N7w0Y")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelInstallExceptionHandler
+    if (bb_nid_eq(name, "Qhv5ARAoOEc")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRemoveExceptionHandler
+    if (bb_nid_eq(name, "il03nluKfMk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRaiseException
+    if (bb_nid_eq(name, "Wl2o5hOVZdw")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelPrintBacktraceWithModuleInfo
+    if (bb_nid_eq(name, "yS8U2TGCe1A")) return (uintptr_t)sos_nanosleep;
+    if (bb_nid_eq(name, "HoLVWNanBBc")) return (uintptr_t)sos_getpid;
+    if (bb_nid_eq(name, "VADc3MNQ3cM")) return (uintptr_t)sos_signal_stub;
+    if (bb_nid_eq(name, "crb5j7mkk1c")) return (uintptr_t)sos_kernel_noop_ok; // _is_signal_return
+    return 0;
+}

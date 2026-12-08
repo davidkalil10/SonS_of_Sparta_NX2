@@ -73,6 +73,13 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
     `Common::FS::UserPaths` (`renderer/shadps4/common/path_util.cpp`) roda como construtor estático C++ em `__libc_init_array` (antes do `main()`) e chamava `std::filesystem::create_directory("sdmc:/switch/bloodborne-ounce/user")`. Como a pasta pai `bloodborne-ounce` não existia no SD, `create_directory` lançava `std::filesystem::filesystem_error` → `std::terminate()` → `abort()`.
   - **Correção:** Como `userAppInit()` roda **antes** de `__libc_init_array` e `path_util.cpp` respeita `getenv("BB_GPU_USER_DIR")`, passamos a criar `BB_DIR` e `BB_DIR "/user"` e definir `setenv("BB_GPU_USER_DIR", BB_DIR "/user", 1)` dentro de `userAppInit()` em `runner/bootrun/source/main.c` (sem precisar recompilar o renderer!).
 
+### Marco 1 — Primeiro código x86-64 do *Sons of Sparta* executando no Switch 2 com JIT + Vulkan 1.4!
+- No `sos-diagnostic.log` (run 1):
+  - **168 MiB** de imagem linkada (`eboot.bin` + `libc.prx` + `libSceFios2.prx` + `PS4Util.prx` + `Il2cppUserAssemblies.prx`) mapeados com sucesso em `0x34ef801000`.
+  - **Renderer Vulkan 1.4 / OunceVK (NVK 26.2.2)** inicializou limpo para `CUSA57767 / God of War Sons of Sparta`.
+  - **kaiHEN JIT (`x86-64 → ARM64`)** alocou 16 MiB e executou o código real de entrada do `libc.prx` até parar limpo no 1º import ainda não implementado: `rNhWz+lvOMU` (`_sceKernelSetThreadDtors`).
+- **Ação feita:** Criado `runner/hle/bb_switch_unity_hle.inc` implementando o primeiro lote de imports de startup do `libc.prx` + Unity PS4 (`_sceKernelSetThreadDtors`, `_sceKernelSetThreadAtexitCount`, `_sceKernelSetThreadAtexitReport`, `__pthread_cxa_finalize`, `scePthreadKey*` / TLS, `sceKernelIsNeoMode`, `sceKernelGetCpumode*`, `sceKernelGet*SdkVersion`, `sceKernelGetProcessName`, `sceKernelGetFsSandboxRandomWord`, `sceKernelMprotect`/`Mlock`/`Munlock`, `sceKernelInstallExceptionHandler`/`RaiseException`, `nanosleep`, `getpid`, `signal`).
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
