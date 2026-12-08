@@ -282,6 +282,8 @@ int bb_switch_sema_init(BbSwitchSema *context, BbSwitchSemaWritten written,
 static int32_t sem_create(uint32_t *out, const char *name, uint32_t attr,
                           int32_t initial, int32_t maximum, const void *options)
 {
+    fprintf(stderr, "KSEMA create: name=%s attr=%u init=%d max=%d opt=%p\n",
+            (name && (uintptr_t)name > 0x10000u) ? name : "(null)", attr, initial, maximum, options);
     if (!out || !name || attr > 2 || initial < 0 || maximum <= 0 ||
         initial > maximum || options) return GUEST_ERROR(22);
     host_check(pthread_mutex_lock(&registry_lock));
@@ -444,6 +446,11 @@ static int32_t wait_count(uint32_t id, int32_t need, uint32_t *timeout, int bloc
 
 static int32_t sem_wait(uint32_t id, int32_t need, uint32_t *timeout)
 {
+    static unsigned ksema_wait_log = 0;
+    if (++ksema_wait_log <= 10) {
+        fprintf(stderr, "KSEMA wait #%u: id=%u need=%d timeout=%p\n",
+                ksema_wait_log, id, need, (void *)timeout);
+    }
     return wait_count(id, need, timeout, 1);
 }
 

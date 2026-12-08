@@ -224,6 +224,9 @@ static int sos_ef_create(SosEventFlag **out_ef, const char *name, uint32_t attr,
     pthread_cond_init(&ef->cond, NULL);
     ef->pattern = init_pattern;
     *out_ef = ef;
+    fprintf(stderr, "EF create: ef=%p name=%s attr=%#x init=%#llx\n",
+            (void *)ef, (name && (uintptr_t)name > 0x10000u) ? name : "(null)",
+            attr, (unsigned long long)init_pattern);
     return 0;
 }
 
@@ -239,6 +242,11 @@ static int sos_ef_delete(SosEventFlag *ef)
 static int sos_ef_set(SosEventFlag *ef, uint64_t bit_pattern)
 {
     if (!ef) return (int)0x80020016u;
+    static unsigned ef_set_log = 0;
+    if (++ef_set_log <= 15) {
+        fprintf(stderr, "EF set #%u: ef=%p pat=%#llx\n",
+                ef_set_log, (void *)ef, (unsigned long long)bit_pattern);
+    }
     pthread_mutex_lock(&ef->lock);
     ef->pattern |= bit_pattern;
     pthread_cond_broadcast(&ef->cond);
@@ -249,6 +257,11 @@ static int sos_ef_set(SosEventFlag *ef, uint64_t bit_pattern)
 static int sos_ef_clear(SosEventFlag *ef, uint64_t bit_pattern)
 {
     if (!ef) return (int)0x80020016u;
+    static unsigned ef_clr_log = 0;
+    if (++ef_clr_log <= 15) {
+        fprintf(stderr, "EF clear #%u: ef=%p pat=%#llx\n",
+                ef_clr_log, (void *)ef, (unsigned long long)bit_pattern);
+    }
     pthread_mutex_lock(&ef->lock);
     ef->pattern &= bit_pattern;
     pthread_mutex_unlock(&ef->lock);
