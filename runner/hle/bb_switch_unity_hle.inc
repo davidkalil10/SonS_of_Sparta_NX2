@@ -582,6 +582,13 @@ static int sos_pthread_getschedparam(uintptr_t tid, int *policy, int *param)
 }
 static int sos_sched_prio_max(int policy) { (void)policy; return 767; }
 static int sos_sched_prio_min(int policy) { (void)policy; return 256; }
+static int sos_mouse_open(void) { return 1; }
+static int sos_getrusage(int who, void *usage)
+{
+    (void)who;
+    if (usage) memset(usage, 0, 144);
+    return 0;
+}
 
 /* ---- Dynamic module loading (sceKernelLoadStartModule / sceKernelDlsym) ---- */
 
@@ -896,6 +903,24 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "5txKfcMUAok")) return (uintptr_t)sos_kernel_noop_ok; // pthread_mutexattr_setprotocol
     if (bb_nid_eq(name, "FIs3-UQT9sg")) return (uintptr_t)sos_pthread_getschedparam;
     if (bb_nid_eq(name, "P41kTWUS3EI")) return (uintptr_t)sos_pthread_getschedparam; // scePthreadGetschedparam
+    if (bb_nid_eq(name, "oIRFTjoILbg")) return (uintptr_t)sos_kernel_noop_ok;        // scePthreadSetschedparam
+    // Unity Input / Mouse / Pad / MsgDialog / POSIX startup stubs
+    if (bb_nid_eq(name, "Qs0wWulgl7U")) return (uintptr_t)sos_kernel_noop_ok; // sceMouseInit
+    if (bb_nid_eq(name, "RaqxZIf6DvE")) return (uintptr_t)sos_mouse_open;     // sceMouseOpen
+    if (bb_nid_eq(name, "x8qnXqh-tiM")) return (uintptr_t)sos_kernel_noop_ok; // sceMouseRead
+    if (bb_nid_eq(name, "cAnT0Rw-IwU")) return (uintptr_t)sos_kernel_noop_ok; // sceMouseClose
+    if (bb_nid_eq(name, "vDLMoJLde8I")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetTiltCorrectionState
+    if (bb_nid_eq(name, "r44mAxdSG+U")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetAngularVelocityDeadbandState
+    if (bb_nid_eq(name, "rIZnR6eSpvk")) return (uintptr_t)sos_kernel_noop_ok; // scePadResetOrientation
+    if (bb_nid_eq(name, "lDqxaY1UbEo")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogInitialize
+    if (bb_nid_eq(name, "6fIC3XKt2k0")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogUpdateStatus
+    if (bb_nid_eq(name, "b06Hh0DPEaE")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogOpen
+    if (bb_nid_eq(name, "ePw-kqZmelo")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogTerminate
+    if (bb_nid_eq(name, "hHlZQUnlxSM")) return (uintptr_t)sos_getrusage;      // getrusage
+    if (bb_nid_eq(name, "c7ZnT7V1B98")) return (uintptr_t)sos_kernel_noop_ok; // rmdir
+    if (bb_nid_eq(name, "NN01qLRhiqU")) return (uintptr_t)sos_kernel_noop_ok; // rename
+    if (bb_nid_eq(name, "JGMio+21L4c")) return (uintptr_t)sos_kernel_noop_ok; // mkdir
+    if (bb_nid_eq(name, "Fjc4-n1+y2g")) return (uintptr_t)sos_kernel_noop_ok; // __elf_phdr_match_addr
     if (bb_nid_eq(name, "Xs9hdiD7sAA")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setschedparam
     if (bb_nid_eq(name, "0D4-FVvEikw")) return (uintptr_t)sos_kernel_noop_ok; // pthread_cancel
     if (bb_nid_eq(name, "lZzFeSxPl08")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setcancelstate
