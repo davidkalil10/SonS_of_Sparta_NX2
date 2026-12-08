@@ -115,6 +115,22 @@ static int sos_convert_time(int64_t t, int64_t *out)
 
 static uintptr_t sos_return_null(void) { return 0; }
 
+static int sos_libc_heap_get_trace_info(void *out)
+{
+    if (out) memset(out, 0, 8);
+    return 0;
+}
+
+static int sos_discmap_block_range(char *path, int64_t offset, int64_t nbytes,
+                                   int *flags, int *ret1, int *ret2)
+{
+    (void)path; (void)offset; (void)nbytes;
+    if (flags) *flags = 0;
+    if (ret1) *ret1 = 0;
+    if (ret2) *ret2 = 0;
+    return 0;
+}
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -162,5 +178,13 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "0NTHN1NKONI")) return (uintptr_t)sos_convert_time;    // sceKernelConvertLocaltimeToUtc
     if (bb_nid_eq(name, "-o5uEDpN+oY")) return (uintptr_t)sos_convert_time;    // sceKernelConvertUtcToLocaltime
     if (bb_nid_eq(name, "4fU5yvOkVG4")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleGetModuleInfoForUnwind
+    if (bb_nid_eq(name, "hHrGoGoNf+s")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleLoadModuleInternalWithArg
+    if (bb_nid_eq(name, "NWtTN10cJzE")) return (uintptr_t)sos_libc_heap_get_trace_info; // sceLibcHeapGetTraceInfo
+    if (bb_nid_eq(name, "fJgP+wqifno")) return (uintptr_t)sos_discmap_block_range; // sceDiscMapRequestToBlockRangeWithoutBitmap
+    if (bb_nid_eq(name, "-YTW+qXc3CQ")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelInternalMemoryGetModuleSegmentInfo
+    if (bb_nid_eq(name, "RpQJJVKTiFM")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelGetModuleInfoForUnwind
+    if (bb_nid_eq(name, "f7KBOafysXo")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelGetModuleInfoFromAddr
+    if (bb_nid_eq(name, "OMDRKKAZ8I4")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseException
+    if (bb_nid_eq(name, "zE-wXIZjLoM")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseExceptionOnReleaseMode
     return 0;
 }

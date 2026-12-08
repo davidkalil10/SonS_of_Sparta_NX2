@@ -83,6 +83,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 2 (`2f16c97`):** Passou `_sceKernelSetThreadDtors`, executou 46 ms de código JIT em `libc.prx` e parou limpo em `bnZxYgAFeA0` (`sceKernelGetSanitizerNewReplaceExternal`).
   - **Ação feita:** Adicionados `sceKernelGetSanitizerNewReplaceExternal` / `MallocReplaceExternal` / `IsAddressSanitizerEnabled`, `sceKernelSleep`, `scePthreadGetname`, `scePthreadCondattrInit`/`Destroy`, `pthread_rwlock_rdlock`/`wrlock`/`unlock` (aliases POSIX em `bb_switch_rwlock.c`), `sceKernelChmod`, `sceKernelUtimes`, `sceKernelConvertLocaltimeToUtc`/`UtcToLocaltime`, `sceSysmoduleGetModuleInfoForUnwind`.
 
+- **Run 3 (`6df10e5`):** Passou `sceKernelGetSanitizerNewReplaceExternal` (50 ms de código JIT em `libc.prx`, funções faltantes caíram de 344 → 326) e parou em `NWtTN10cJzE` (`sceLibcHeapGetTraceInfo` em `libSceLibcInternalExt`).
+  - **Ação feita:** Adicionados `sceLibcHeapGetTraceInfo`, `sceDiscMapRequestToBlockRangeWithoutBitmap` (`fJgP+wqifno`, conforme `shadPS4`), `sceSysmoduleLoadModuleInternalWithArg`, `sceKernelInternalMemoryGetModuleSegmentInfo`, `sceKernelGetModuleInfoForUnwind`, `sceKernelGetModuleInfoFromAddr` e `sceKernelDebugRaiseException*`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
