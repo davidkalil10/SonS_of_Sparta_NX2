@@ -1503,6 +1503,11 @@ static void early_abort_handler(int sig)
 void userAppInit(void)
 {
     mkdir(BB_DIR, 0777);
+    mkdir(BB_DIR "/user", 0777);
+    // shadPS4's Common::FS::UserPaths static constructor runs in __libc_init_array
+    // (after userAppInit, before main) and calls std::filesystem::create_directory
+    // on BB_GPU_USER_DIR (defaulting to sdmc:/switch/bloodborne-ounce/user).
+    setenv("BB_GPU_USER_DIR", BB_DIR "/user", 1);
     if (freopen(BB_DIR "/early-stderr.log", "w", stderr))
         setvbuf(stderr, NULL, _IONBF, 0);
     signal(SIGABRT, early_abort_handler);

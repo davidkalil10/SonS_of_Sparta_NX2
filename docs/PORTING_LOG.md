@@ -67,6 +67,12 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 3. **Linkagem estática dos módulos Unity (`bb_boot_link`):**
    - Adicionados `Media/Modules/PS4Util.prx` e `Media/Modules/Il2cppUserAssemblies.prx` em `MODULES[]` de `runner/runtime/src/runtime_prepare.c` (em ordem de dependência: `libc` → `libSceFios2` → `PS4Util` → `Il2cppUserAssemblies`).
 
+### Erros e correções no 1º Boot no Switch 2
+- **Erro 3 (Crash imediato antes do `main()` — volta ao `hbmenu` sem criar `logs/`):**
+  - Diagnóstico via `userAppInit()` + `early_abort_handler` + `symbols.txt`:
+    `Common::FS::UserPaths` (`renderer/shadps4/common/path_util.cpp`) roda como construtor estático C++ em `__libc_init_array` (antes do `main()`) e chamava `std::filesystem::create_directory("sdmc:/switch/bloodborne-ounce/user")`. Como a pasta pai `bloodborne-ounce` não existia no SD, `create_directory` lançava `std::filesystem::filesystem_error` → `std::terminate()` → `abort()`.
+  - **Correção:** Como `userAppInit()` roda **antes** de `__libc_init_array` e `path_util.cpp` respeita `getenv("BB_GPU_USER_DIR")`, passamos a criar `BB_DIR` e `BB_DIR "/user"` e definir `setenv("BB_GPU_USER_DIR", BB_DIR "/user", 1)` dentro de `userAppInit()` em `runner/bootrun/source/main.c` (sem precisar recompilar o renderer!).
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
