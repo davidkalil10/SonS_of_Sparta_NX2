@@ -1478,13 +1478,18 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i)
         if (argv[i] && !strcmp(argv[i], "launcher")) bb_launcher_force_open = 1;
         else if (argv[i] && !strcmp(argv[i], "game")) bb_launcher_skip_once = 1; // Restart
-    consoleInit(NULL);
-    console_thread = true;
     mkdir(BB_DIR, 0777);
     mkdir(LOGS_DIR, 0777);
     keep_run_logs();
     log_file = fopen(LOG_PATH, "w");
-    if (log_file) log_fd = fileno(log_file);
+    if (log_file) {
+        log_fd = fileno(log_file);
+        fprintf(log_file, "EARLY: entered main argc=%d argv0=%s\n", argc, (argc > 0 && argv && argv[0]) ? argv[0] : "(null)");
+        fflush(log_file);
+        (void)fsync(log_fd);
+    }
+    consoleInit(NULL);
+    console_thread = true;
     // bbcpu writes instruction failures and register dumps to stderr before
     // exiting. Route them through the same locked writer as the stage log.
     if (log_file && log_route(STDERR_FILENO) < 0)
