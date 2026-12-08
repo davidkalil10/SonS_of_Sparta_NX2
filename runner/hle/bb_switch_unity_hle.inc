@@ -4,6 +4,30 @@
 
 #include <pthread.h>
 #include <time.h>
+#include "bb_switch_cpu.h"
+
+static pthread_mutex_t sos_once_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sos_once_cond = PTHREAD_COND_INITIALIZER;
+
+static int sos_pthread_once(volatile uint32_t *once_control, uintptr_t init_routine)
+{
+    if (!once_control) return 22; // EINVAL
+    if (__atomic_load_n(once_control, __ATOMIC_ACQUIRE) == 2u) return 0;
+    pthread_mutex_lock(&sos_once_lock);
+    while (__atomic_load_n(once_control, __ATOMIC_ACQUIRE) == 1u) {
+        pthread_cond_wait(&sos_once_cond, &sos_once_lock);
+    }
+    if (__atomic_load_n(once_control, __ATOMIC_ACQUIRE) == 0u) {
+        __atomic_store_n(once_control, 1u, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&sos_once_lock);
+        if (init_routine) bb_switch_cpu_call(init_routine, 0, NULL);
+        pthread_mutex_lock(&sos_once_lock);
+        __atomic_store_n(once_control, 2u, __ATOMIC_RELEASE);
+        pthread_cond_broadcast(&sos_once_cond);
+    }
+    pthread_mutex_unlock(&sos_once_lock);
+    return 0;
+}
 
 enum { SOS_PTHREAD_KEY_MAX = 256 };
 static pthread_mutex_t sos_key_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -554,5 +578,7 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "8nY19bKoiZk")) return (uintptr_t)sos_kernel_noop_ok; // fcntl
     if (bb_nid_eq(name, "VAzswvTOCzI")) return (uintptr_t)sos_kernel_noop_ok; // unlink
     if (bb_nid_eq(name, "ih4CD9-gghM")) return (uintptr_t)sos_kernel_noop_ok; // ftruncate
+    if (bb_nid_eq(name, "14bOACANTBo")) return (uintptr_t)sos_pthread_once;   // scePthreadOnce
+    if (bb_nid_eq(name, "mpxAdqW7dKY")) return (uintptr_t)sos_kernel_noop_ok; // libkernel_cpumode_platform
     return 0;
 }

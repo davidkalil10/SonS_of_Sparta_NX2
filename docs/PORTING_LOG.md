@@ -109,6 +109,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 9 (`405e71e`):** `eboot.bin` (Unity / `std::random_device`) tentou abrir `/dev/urandom` e recebeu `-ENOENT` (`FILE open /dev/urandom -> -2 [main]`), fazendo o C++ abortar logo no startup.
   - **Ação feita:** Adicionados dispositivos virtuais `/dev/urandom`, `/dev/random` (xorshift64*) e `/dev/null` em `runner/file/bb_switch_file.c`.
 
+- **Run 10 (`0bf8a37`):** `/dev/urandom` funcionou 100% (`open -> 28673`, `read -> OK`, `close -> OK`)! O Unity avançou mais 46 ms dentro do `eboot.bin` e parou em `scePthreadOnce` (`14bOACANTBo`).
+  - **Ação feita:** Implementado `scePthreadOnce` real em `runner/hle/bb_switch_unity_hle.inc` invocando o callback x86-64 do guest via `bb_switch_cpu_call(init_routine, 0, NULL)` com proteção thread-safe (`pthread_mutex_t` + `pthread_cond_t` + estados `0/1/2` do FreeBSD/PS4), além de `mpxAdqW7dKY` (`libkernel_cpumode_platform`).
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
