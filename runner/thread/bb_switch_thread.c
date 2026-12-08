@@ -24,6 +24,7 @@ typedef struct ThreadAttr {
     uint32_t magic;
     int detached, policy, prio, inherit;
     uint64_t stack, guard, affinity;
+    void *stack_addr;
     struct ThreadAttr *next;
 } ThreadAttr;
 
@@ -342,8 +343,63 @@ static int32_t attr_get(void *handle, ThreadAttr **out)
     attr->magic = ATTR_MAGIC;
     attr->next = next;
     attr->detached = thread->detached;
+    attr->stack_addr = thread->guest_stack;
+    if (thread->guest_stack_size) attr->stack = thread->guest_stack_size;
     pthread_mutex_unlock(&active->lock);
     guest_write(attr, sizeof(*attr));
+    return 0;
+}
+
+void bb_switch_thread_set_main_stack(void *stack, size_t size)
+{
+    if (!current) return;
+    current->guest_stack = stack;
+    current->guest_stack_size = size;
+    current->attr.stack_addr = stack;
+    current->attr.stack = size;
+}
+
+static int32_t attr_get_stackaddr(ThreadAttr **slot, void **out)
+{
+    if (!out) return ERR(EINVAL);
+    ThreadAttr *a = acquire_attr(slot);
+    if (!a) return ERR(EINVAL);
+    *out = a->stack_addr;
+    pthread_mutex_unlock(&active->lock);
+    guest_write(out, sizeof(*out));
+    return 0;
+}
+
+static int32_t attr_set_stackaddr(ThreadAttr **slot, void *addr)
+{
+    ThreadAttr *a = acquire_attr(slot);
+    if (!a) return ERR(EINVAL);
+    a->stack_addr = addr;
+    pthread_mutex_unlock(&active->lock);
+    return 0;
+}
+
+static int32_t attr_get_stack_full(ThreadAttr **slot, void **addr_out, uint64_t *size_out)
+{
+    if (!addr_out || !size_out) return ERR(EINVAL);
+    ThreadAttr *a = acquire_attr(slot);
+    if (!a) return ERR(EINVAL);
+    *addr_out = a->stack_addr;
+    *size_out = a->stack;
+    pthread_mutex_unlock(&active->lock);
+    guest_write(addr_out, sizeof(*addr_out));
+    guest_write(size_out, sizeof(*size_out));
+    return 0;
+}
+
+static int32_t attr_set_stack_full(ThreadAttr **slot, void *addr, uint64_t size)
+{
+    if (size < 16384 || size > (64u << 20)) return ERR(EINVAL);
+    ThreadAttr *a = acquire_attr(slot);
+    if (!a) return ERR(EINVAL);
+    a->stack_addr = addr;
+    a->stack = size;
+    pthread_mutex_unlock(&active->lock);
     return 0;
 }
 
@@ -897,6 +953,8 @@ uintptr_t bb_switch_thread_resolve(const char *nid, int is_data, void *context)
         IMPORT("4+h9EzwKF4I#p#J", attr_set_policy), IMPORT("DzES9hQF4f4#p#J", attr_set_param),
         IMPORT("3qxgM4ezETA#p#J", attr_set_affinity), IMPORT("eXbUSpEaTsA#p#J", attr_set_inherit),
         IMPORT("JaRMy+QcpeU#p#J", attr_get_detach), IMPORT("-fA+7ZlGDQs#p#J", attr_get_stack),
+        IMPORT("Ru36fiTtJzA#p#J", attr_get_stackaddr), IMPORT("F+yfmduIBB8#p#J", attr_set_stackaddr),
+        IMPORT("-quPa4SEJUw#p#J", attr_get_stack_full), IMPORT("Bvn74vj6oLo#p#J", attr_set_stack_full),
         IMPORT("FXPWHNk8Of0#p#J", attr_get_param), IMPORT("El+cQ20DynU#p#J", attr_set_guard),
         IMPORT("6UgtwV+0zb4#p#J", thread_create), IMPORT("onNY9Byn-W8#p#J", thread_join),
         IMPORT("4qGrR6eoP9Y#p#J", thread_detach), IMPORT("3kg7rT0NQIs#p#J", thread_exit),

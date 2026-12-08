@@ -59,6 +59,7 @@ uintptr_t bb_switch_thread_resolve(const char *nid, int is_data, void *context);
 // The game's main thread runs on a host thread main.c owns; it ends for the launcher by
 // a longjmp to `point` (set on that thread, before the game is entered; NULL clears it).
 void bb_switch_thread_set_leave_point(jmp_buf *point);
+void bb_switch_thread_set_main_stack(void *stack, size_t size);
 // Game threads started and not yet ended (the main one is main.c's), with their names.
 size_t bb_switch_thread_unfinished(char *names, size_t size);
 

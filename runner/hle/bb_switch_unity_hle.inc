@@ -866,6 +866,7 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "7Xl257M4VNI")) return (uintptr_t)sos_pthread_equal;
     if (bb_nid_eq(name, "5txKfcMUAok")) return (uintptr_t)sos_kernel_noop_ok; // pthread_mutexattr_setprotocol
     if (bb_nid_eq(name, "FIs3-UQT9sg")) return (uintptr_t)sos_pthread_getschedparam;
+    if (bb_nid_eq(name, "P41kTWUS3EI")) return (uintptr_t)sos_pthread_getschedparam; // scePthreadGetschedparam
     if (bb_nid_eq(name, "Xs9hdiD7sAA")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setschedparam
     if (bb_nid_eq(name, "0D4-FVvEikw")) return (uintptr_t)sos_kernel_noop_ok; // pthread_cancel
     if (bb_nid_eq(name, "lZzFeSxPl08")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setcancelstate

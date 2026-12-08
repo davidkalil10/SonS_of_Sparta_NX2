@@ -1398,6 +1398,7 @@ static int enter_guest(const BbBoot *boot, uint8_t *image, BbGuestSpace *space,
         return GUEST_LEFT;
     }
     bb_switch_thread_set_leave_point(&leave_point);
+    bb_switch_thread_set_main_stack(stack, 8u << 20);
     report("ENTER game at image +0x%" PRIx64 "\n", boot->entry);
     const uint64_t value = bb_switch_cpu_enter((uintptr_t)image + boot->entry,
                                                 2, args, stack, (8u << 20) - 64);
