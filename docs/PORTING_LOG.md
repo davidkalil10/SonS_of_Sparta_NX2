@@ -106,6 +106,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
   - **Bug encontrado:** `wuCroIGjt2g` (`open` da `libScePosix`) estava ligado direto em `sce_open`, que retorna código Orbis (`0x800200xx`) em vez de `-1` + `*__error() = errno`.
   - **Ação feita:** Criados wrappers reais `posix_open` (com log dos primeiros 20 paths abertos), `posix_close`, `posix_read` e `posix_lseek` usando `posix_result(...)` em `bb_switch_file.c`, e adicionado log `GUEST EXIT` em `main.c`.
 
+- **Run 9 (`405e71e`):** `eboot.bin` (Unity / `std::random_device`) tentou abrir `/dev/urandom` e recebeu `-ENOENT` (`FILE open /dev/urandom -> -2 [main]`), fazendo o C++ abortar logo no startup.
+  - **Ação feita:** Adicionados dispositivos virtuais `/dev/urandom`, `/dev/random` (xorshift64*) e `/dev/null` em `runner/file/bb_switch_file.c`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

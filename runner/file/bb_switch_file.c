@@ -562,6 +562,8 @@ static int64_t do_open(const char *guest, int flags, int mode)
 static int64_t do_open_inner(const char *guest, int flags, int mode)
 {
     if (!active || !guest) return -EFAULT;
+    if (!strcmp(guest, "/dev/urandom") || !strcmp(guest, "/dev/random")) return 0x7001;
+    if (!strcmp(guest, "/dev/null")) return 0x7002;
 #ifdef __SWITCH__
     if (active->guest_size && guest_path_error(guest)) return -EFAULT;
     if (!strncmp(guest, "/savedata", 9)) return save_open(guest, flags, mode);
@@ -627,6 +629,7 @@ static int64_t do_open_inner(const char *guest, int flags, int mode)
 static int64_t do_close(int fd)
 {
     if (fd >= 0 && fd < 3) return 0;
+    if (fd == 0x7001 || fd == 0x7002) return 0;
     pthread_mutex_lock(&file_lock);
     FileSlot *slot = get_slot(fd);
     if (!slot) { pthread_mutex_unlock(&file_lock); return -EBADF; }
@@ -655,6 +658,18 @@ static int64_t do_read(int fd, void *buffer, uint64_t size)
     if (active->guest_size && ((size && !save_span(buffer, size)))) return -EFAULT;
 #endif
     if ((!buffer && size) || size > (uint64_t)PTRDIFF_MAX) return -EINVAL;
+    if (fd == 0x7002) return 0;
+    if (fd == 0x7001) {
+        static _Atomic uint64_t rng = 0x9e3779b97f4a7c15ULL;
+        uint8_t *dst = (uint8_t *)buffer;
+        uint64_t s = atomic_fetch_add(&rng, 0x517cc1b727220a95ULL) ^ (uint64_t)(uintptr_t)dst;
+        for (uint64_t i = 0; i < size; ++i) {
+            s ^= s >> 12; s ^= s << 25; s ^= s >> 27;
+            dst[i] = (uint8_t)((s * 0x2545F4914F6CDD1DULL) >> 56);
+        }
+        if (size) written(buffer, (size_t)size);
+        return (int64_t)size;
+    }
     pthread_mutex_lock(&file_lock);
     FileSlot *slot = get_slot(fd);
     const int host = slot ? slot->host : fd >= 0 && fd < 3 ? fd : -1;
@@ -837,6 +852,7 @@ static int64_t do_write(int fd, const void *buffer, uint64_t bytes)
 {
     if (bytes > PTRDIFF_MAX) return -EINVAL;
     if (guest_available(buffer) < bytes) return -EFAULT;
+    if (fd == 0x7002) return (int64_t)bytes;
     pthread_mutex_lock(&file_lock);
     FileSlot *slot = get_slot(fd);
     int host = slot ? slot->host : fd == 1 || fd == 2 ? fd : -1;
