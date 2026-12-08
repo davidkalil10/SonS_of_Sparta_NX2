@@ -311,7 +311,7 @@ static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mod
 }
 
 // ---- POSIX & PS4 scePthreadSem semaphores (used by Unity IL2CPP / Boehm GC) ----
-#define SOS_SEM_MAX 512
+#define SOS_SEM_MAX 8192
 typedef struct {
     int used;
     pthread_mutex_t lock;
@@ -357,7 +357,10 @@ static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
         }
     }
     pthread_mutex_unlock(&sos_sem_pool_lock);
-    if (!s) return -1;
+    if (!s) {
+        fprintf(stderr, "SEM init FAILED: pool full (%d)\n", SOS_SEM_MAX);
+        return -1;
+    }
     pthread_mutex_init(&s->lock, NULL);
     pthread_cond_init(&s->cond, NULL);
     s->value = (int32_t)value;
@@ -387,9 +390,13 @@ static int sos_posix_sem_wait(SosSem **sem)
 {
     static unsigned sem_wait_log = 0;
     SosSem *s = sos_sem_unpack(sem);
-    if (++sem_wait_log <= 10) {
-        fprintf(stderr, "SEM wait #%u: arg=%p unpacked=%p val=%d\n",
-                sem_wait_log, (void *)sem, (void *)s, s ? s->value : -999);
+    if (++sem_wait_log <= 10 || !s) {
+        static unsigned sem_wait_err_log = 0;
+        if (sem_wait_log <= 10 || ++sem_wait_err_log <= 10) {
+            void *raw = sem ? *sem : NULL;
+            fprintf(stderr, "SEM wait #%u: arg=%p *arg=%p unpacked=%p val=%d\n",
+                    sem_wait_log, (void *)sem, raw, (void *)s, s ? s->value : -999);
+        }
     }
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
@@ -468,7 +475,11 @@ static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, int32_t init_cou
                                     int32_t max_count, const char *name)
 {
     (void)flag; (void)name;
-    if (!sem || init_count < 0) return (int)0x80020016u;
+    if (!sem || init_count < 0) {
+        fprintf(stderr, "SEM scePthreadSemInit INVALID: sem=%p flag=%d init=%d max=%d\n",
+                (void *)sem, flag, init_count, max_count);
+        return (int)0x80020016u;
+    }
     if (sos_posix_sem_init(sem, 0, (uint32_t)init_count) != 0)
         return (int)0x8002000cu;
     if (max_count > 0 && *sem) (*sem)->max_value = max_count;
