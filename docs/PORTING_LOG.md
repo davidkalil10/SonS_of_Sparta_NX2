@@ -120,6 +120,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
   - Baixa `version.txt` e `sons-of-sparta-nx2.nro` via HTTPS (`csrng` + `socketInitializeDefault` + `mbedTLS`), segue redirects 301/302 do GitHub, valida cabeçalho `NRO0` e tamanho >= 1 MiB antes de substituir o `.nro` atomicamente e relança o app via `envSetNextLoad`.
 - Atualizado `.github/workflows/build.yml` com `softprops/action-gh-release@v2` para publicar automaticamente a release `beta` a cada push na `main` (e release oficial em tags `v*`).
 
+- **Run 11 (`d6fe64b`):** `scePthreadOnce` funcionou de primeira! O Unity alocou mais 1 MiB de Direct Memory (`256 MiB`) e parou em `BHouLQzh0X0` (`sceKernelDirectMemoryQuery`).
+  - **Ação feita:** Implementado `sceKernelDirectMemoryQuery` real em `runner/ps4mem/bb_switch_ps4mem.c` (varrendo `m->blocks[]` com suporte a `FIND_NEXT`), além de `sceKernelAvailableFlexibleMemorySize`, `sceKernelConfiguredFlexibleMemorySize`, `sceKernelAvailableDirectMemorySize` e `msync`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

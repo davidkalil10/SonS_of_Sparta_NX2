@@ -757,6 +757,94 @@ static int32_t set_virtual_range_name(void *addr, size_t len, const char *name)
     return 0;
 }
 
+typedef struct {
+    int64_t start;
+    int64_t end;
+    int32_t memory_type;
+    int32_t pad;
+} DirectMemoryQueryInfo;
+
+static int32_t direct_memory_query(int64_t offset, int flags, DirectMemoryQueryInfo *info,
+                                   size_t info_size)
+{
+    BbSwitchPs4Mem *m = active_memory;
+    if (!m || !info || info_size < 20 || offset < 0) return INVALID;
+    pthread_mutex_lock(&m->lock);
+    const DirectBlock *best = NULL;
+    for (int i = 0; i < MAX_BLOCKS; ++i) {
+        const DirectBlock *b = &m->blocks[i];
+        if (!b->used) continue;
+        if (flags & 1) {
+            if (b->phys + b->bytes > (uint64_t)offset) {
+                if (!best || b->phys < best->phys) best = b;
+            }
+        } else {
+            if ((uint64_t)offset >= b->phys && (uint64_t)offset < b->phys + b->bytes) {
+                best = b;
+                break;
+            }
+        }
+    }
+    if (!best) {
+        pthread_mutex_unlock(&m->lock);
+        return (int32_t)0x8002000du; // SCE_KERNEL_ERROR_EACCES (not found)
+    }
+    info->start = (int64_t)best->phys;
+    info->end = (int64_t)(best->phys + best->bytes);
+    info->memory_type = best->type;
+    if (info_size >= 24) info->pad = 0;
+    pthread_mutex_unlock(&m->lock);
+    return 0;
+}
+
+static int32_t avail_flex_size(size_t *out)
+{
+    BbSwitchPs4Mem *m = active_memory;
+    if (!m || !out) return INVALID;
+    pthread_mutex_lock(&m->lock);
+    uint64_t used = 0;
+    for (int i = 0; i < MAX_REGIONS; ++i)
+        if (m->regions[i].used && m->regions[i].kind == REGION_FLEX)
+            used += m->regions[i].end - m->regions[i].start;
+    *out = used < m->flex_bytes ? (size_t)(m->flex_bytes - used) : 0;
+    pthread_mutex_unlock(&m->lock);
+    return 0;
+}
+
+static int32_t configured_flex_size(size_t *out)
+{
+    BbSwitchPs4Mem *m = active_memory;
+    if (!m || !out) return INVALID;
+    *out = (size_t)m->flex_bytes;
+    return 0;
+}
+
+static int32_t avail_direct_size(int64_t search_start, int64_t search_end, size_t alignment,
+                                 int64_t *out_start, size_t *out_size)
+{
+    BbSwitchPs4Mem *m = active_memory;
+    if (!m || !out_start || !out_size) return INVALID;
+    (void)alignment;
+    pthread_mutex_lock(&m->lock);
+    uint64_t highest = (uint64_t)(search_start > 0 ? search_start : 0);
+    for (int i = 0; i < MAX_BLOCKS; ++i) {
+        if (m->blocks[i].used && m->blocks[i].phys + m->blocks[i].bytes > highest)
+            highest = m->blocks[i].phys + m->blocks[i].bytes;
+    }
+    uint64_t limit = (uint64_t)(search_end > 0 && (uint64_t)search_end <= m->direct_bytes
+                                ? search_end : (int64_t)m->direct_bytes);
+    *out_start = (int64_t)highest;
+    *out_size = highest < limit ? (size_t)(limit - highest) : 0;
+    pthread_mutex_unlock(&m->lock);
+    return 0;
+}
+
+static int32_t posix_msync_noop(void *addr, size_t len, int flags)
+{
+    (void)addr; (void)len; (void)flags;
+    return 0;
+}
+
 uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
 {
     if (!nid || is_data || !context || context != active_memory) return 0;
@@ -769,6 +857,11 @@ uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
     NID("MBuItvba6z8#p#J", direct_release);
     NID("hwVSPCmp5tM#p#J", direct_release);
     NID("DGMG3JshrZU#p#J", set_virtual_range_name);
+    NID("BHouLQzh0X0#p#J", direct_memory_query);
+    NID("aNz11fnnzi4#p#J", avail_flex_size);
+    NID("n1-v6FgU7MQ#p#J", configured_flex_size);
+    NID("C0f7TJcbfac#p#J", avail_direct_size);
+    NID("tZY4+SZNFhA#p#J", posix_msync_noop);
     NID("cQke9UuBQOk#p#J", direct_unmap);
     NID("IWIBBdTHit4#p#J", map_flexible);
     NID("mL8NDH86iQI#p#J", map_flexible_named);
