@@ -1060,6 +1060,12 @@ static uint64_t thread_guest_enter(uintptr_t entry, uintptr_t argument,
     (void)context;
     report("THREAD: entering %s at %#" PRIxPTR " guest stack %p size %zu\n",
            bbcpu_get_thread_label(), entry, stack, stack_size);
+    if (log_fd >= 0) {
+        rmutexLock(&log_io_lock);
+        log_drain_held();
+        fsync(log_fd);
+        rmutexUnlock(&log_io_lock);
+    }
     const uint64_t args[1] = {argument};
     return bb_switch_cpu_enter(entry, 1, args, stack,
                                 stack_size > 64 ? stack_size - 64 : 0);
