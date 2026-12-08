@@ -22,24 +22,40 @@ else
     fi
 fi
 
-python3 -I "$root/renderer/build-renderer.py"
-python3 -I "$root/online/build-online.py"
+if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$build/renderer/libbbgpu-switch.a" ]]; then
+    python3 -I "$root/renderer/build-renderer.py"
+else
+    echo "Using cached $build/renderer/libbbgpu-switch.a"
+fi
+if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$build/online/libbbnet-switch.a" ]]; then
+    python3 -I "$root/online/build-online.py"
+else
+    echo "Using cached $build/online/libbbnet-switch.a"
+fi
 
 toolchain="$DEVKITPRO/libounce/cmake/Switch2.cmake"
 zydis="$root/third_party/zydis"
 prefix="$build/zydis"
 common=(-G "Unix Makefiles" "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DCMAKE_BUILD_TYPE=Release)
-static_lib=("${common[@]}" -DBUILD_SHARED_LIBS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix" -DZYAN_NO_LIBC=ON)
-"$cmake_bin" -S "$zydis/dependencies/zycore" -B "$build/zycore-build" "${static_lib[@]}"
-"$cmake_bin" --build "$build/zycore-build" --parallel "$jobs"
-"$cmake_bin" --install "$build/zycore-build"
-"$cmake_bin" -S "$zydis" -B "$build/zydis-build" "${static_lib[@]}" \
-    -DZYAN_SYSTEM_ZYCORE=ON -DZYDIS_BUILD_TOOLS=OFF -DZYDIS_BUILD_EXAMPLES=OFF \
-    -DZYDIS_BUILD_DOXYGEN=OFF "-DCMAKE_PREFIX_PATH=$prefix" \
-    "-DCMAKE_C_FLAGS=-I$prefix/include -mcpu=cortex-a78c+crypto -mtp=soft -ftls-model=local-exec -fPIE -D__SWITCH__ -D__SWITCH2__"
-"$cmake_bin" --build "$build/zydis-build" --parallel "$jobs"
-"$cmake_bin" --install "$build/zydis-build"
-make -j"$jobs" -C "$root/runner/cpu" "BUILD=$build/cpu" "ZYDIS_PREFIX=$prefix"
+if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$prefix/lib/libZydis.a" ]]; then
+    static_lib=("${common[@]}" -DBUILD_SHARED_LIBS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix" -DZYAN_NO_LIBC=ON)
+    "$cmake_bin" -S "$zydis/dependencies/zycore" -B "$build/zycore-build" "${static_lib[@]}"
+    "$cmake_bin" --build "$build/zycore-build" --parallel "$jobs"
+    "$cmake_bin" --install "$build/zycore-build"
+    "$cmake_bin" -S "$zydis" -B "$build/zydis-build" "${static_lib[@]}" \
+        -DZYAN_SYSTEM_ZYCORE=ON -DZYDIS_BUILD_TOOLS=OFF -DZYDIS_BUILD_EXAMPLES=OFF \
+        -DZYDIS_BUILD_DOXYGEN=OFF "-DCMAKE_PREFIX_PATH=$prefix" \
+        "-DCMAKE_C_FLAGS=-I$prefix/include -mcpu=cortex-a78c+crypto -mtp=soft -ftls-model=local-exec -fPIE -D__SWITCH__ -D__SWITCH2__"
+    "$cmake_bin" --build "$build/zydis-build" --parallel "$jobs"
+    "$cmake_bin" --install "$build/zydis-build"
+else
+    echo "Using cached $prefix/lib/libZydis.a"
+fi
+if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$build/cpu/libbbcpu-switch2.a" ]]; then
+    make -j"$jobs" -C "$root/runner/cpu" "BUILD=$build/cpu" "ZYDIS_PREFIX=$prefix"
+else
+    echo "Using cached $build/cpu/libbbcpu-switch2.a"
+fi
 
 "$cmake_bin" -S "$root/runner/bootrun" -B "$build/runner" "${common[@]}" "-DBB_TOP=$root" \
     "-DBB_ZYDIS=$prefix" "-DBB_CPU_LIB=$build/cpu/libbbcpu-switch2.a" \
