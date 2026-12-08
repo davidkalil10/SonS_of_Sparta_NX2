@@ -42,10 +42,31 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 ### Erros e correções no CI (GitHub Actions)
 - **Erro 1 (`dkp-pacman` retornando HTTP 403 em `pkg.devkitpro.org`):** O servidor `pkg.devkitpro.org` bloqueia IPs de runners do GitHub Actions. Como a imagem `devkitpro/devkita64:latest` já vem com `devkitA64`, `switch-tools`, `switch-zlib`, `switch-libpng` e `switch-mbedtls` pré-instalados, removemos o `dkp-pacman -Syu` do workflow e passamos apenas a validar os arquivos já presentes no container.
 
-### Próximos passos (aguardando dump `CUSA57767`)
-1. Validar o primeiro build no **GitHub Actions** (garantir que `sons-of-sparta-nx2.nro` compila sem erros e passa no `check-nro.py`).
-2. Assim que o dump descriptografado de *Sons of Sparta* (`CUSA57767`) estiver em `D:\Outros projetos\SoS PS4\`:
-   - Inspecionar `eboot.bin` e listar todos os arquivos em `sce_module/`.
-   - Extrair todas as bibliotecas/NIDs importados (`imports.py`) e cruzar com `runner/hle/bb_switch_hle.c` para identificar cada função `libSce*` faltante (principalmente chamadas típicas de Unity PS4).
-   - Adicionar suporte no `bb_boot_link` a quaisquer PRXs extras que o jogo carregue.
-   - Fazer o primeiro teste de boot no Switch 2 e analisar `sos-diagnostic.log`.
+---
+
+## 2026-12-08 — Fase 2: Inspeção do Dump Real (`CUSA57767` v01.01) e Resolução de NIDs/PRXs
+
+### Estrutura descoberta no dump PS4 (`CUSA57767` A0101)
+- `eboot.bin`: **29,59 MiB** (Unity 2022 LTS PS4 runtime).
+- `Media/Modules/Il2cppUserAssemblies.prx`: **129,66 MiB** (toda a lógica IL2CPP do jogo, importada diretamente por `eboot.bin` — 5 símbolos!).
+- `Media/Modules/PS4Util.prx`: **6 KiB** (importada por `Il2cppUserAssemblies.prx` — 2 símbolos).
+- `sce_module/libc.prx` (1,37 MiB) e `sce_module/libSceFios2.prx` (457 KiB).
+- Plugins Unity em `Media/Plugins/`: `libfmod.prx`, `libfmodstudio.prx`, `libresonanceaudio.prx`, `lib_burst_generated.prx`, `SaveData.prx`, `CommonDialog.prx`, `UnityNpToolkit2.prx`.
+- Tamanho total da imagem linkada (`eboot.bin` + `libc` + `Fios2` + `PS4Util` + `Il2cppUserAssemblies`): **~161 MiB**, cabendo com folga no `MAX_IMAGE = 512 MiB` do `runtime_prepare.c`.
+
+### Descobertas críticas (que teriam impedido o boot)
+1. **Sufixos `#<LibID>#<ModID>` nos NIDs:**
+   - O `bloodborne-ounce` comparava NIDs com `strcmp(name, "f7uOxY9mM1U#p#J")` incluindo o sufixo `#p#J` específico da tabela de bibliotecas do Bloodborne.
+   - No *Sons of Sparta*, os mesmos NIDs vêm com sufixos diferentes (`#p#O`, `#q#o`, `#K#K`, `#L#J`).
+   - **Correção:** Criado `runner/boot/bb_nid_eq.h` (`bb_nid_eq(a, b)`, compara até `#` ou `\0`) e aplicado em `import_names.h`, `main.c` e em todos os 11 módulos HLE (`hle`, `file`, `savedata`, `ps4mem`, `thread`, `sync`, `rwlock`, `sema`, `pad`, `audio`, `rtc`).
+   - **Resultado imediato:** **503/813** imports do `eboot.bin` e **281/355** do `Il2cppUserAssemblies.prx` já passaram a resolver automaticamente!
+2. **Whitelist `owned[]` no `bb_switch_bbgpu.c`:**
+   - `renderer/shim/bbgpu.cpp` (`bbgpu_resolve`) já conhece todos os símbolos GNM/VideoOut do shadPS4 sem sufixo, mas `renderer/bridge/bb_switch_bbgpu.c` restringia a resolução à lista `owned[]` do Bloodborne.
+   - **Correção:** `bb_switch_bbgpu_resolve` agora consulta `bbgpu_resolve(nid)` diretamente, liberando todas as chamadas `libSceGnmDriver` e `libSceVideoOut` suportadas pelo shadPS4 para o Unity.
+3. **Linkagem estática dos módulos Unity (`bb_boot_link`):**
+   - Adicionados `Media/Modules/PS4Util.prx` e `Media/Modules/Il2cppUserAssemblies.prx` em `MODULES[]` de `runner/runtime/src/runtime_prepare.c` (em ordem de dependência: `libc` → `libSceFios2` → `PS4Util` → `Il2cppUserAssemblies`).
+
+### Próximos passos
+1. Validar build no GitHub Actions com essas correções.
+2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
+3. Fazer o primeiro boot real no Switch 2 e inspecionar `logs/sos-diagnostic.log` (principalmente chamadas a `sceKernelLoadStartModule` para `libfmod.prx` / plugins Unity e eventuais NIDs faltantes de `libkernel`/`libScePosix`/`libkernel_unity`).

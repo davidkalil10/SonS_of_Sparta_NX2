@@ -8,6 +8,7 @@
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
+#include "bb_nid_eq.h"
 #include "bb_switch_file.h"
 
 #include <dirent.h>
@@ -918,7 +919,7 @@ static int32_t discmap_8a82(const char *path, int64_t offset, int64_t size,
     return discmap_on_hdd(path, offset, size, result1);
 }
 
-#define EXPORT(key, function) if (!strcmp(nid, key)) return (uintptr_t)(function)
+#define EXPORT(key, function) if (bb_nid_eq(nid, key)) return (uintptr_t)(function)
 uintptr_t bb_switch_file_resolve(const char *nid, int is_data, void *context)
 {
     if (!nid || is_data || !active || context != active) return 0;

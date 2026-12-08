@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "bb_nid_eq.h"
+
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +18,8 @@ static inline const char *bb_switch_import_symbol(const char *nid)
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i)
         if (!strcmp(nid, names[i].nid)) return names[i].symbol;
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i)
+        if (bb_nid_eq(nid, names[i].nid)) return names[i].symbol;
     return NULL;
 }
 

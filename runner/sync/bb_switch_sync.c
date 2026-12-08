@@ -3,6 +3,7 @@
 // runtime_mutex.c (GPL-2.0-or-later). Guest tokens are never dereferenced;
 // checked host registries reject stale or forged handles.
 #define _XOPEN_SOURCE 700
+#include "bb_nid_eq.h"
 #include "bb_switch_sync.h"
 #include "../thread/bb_leave.h"
 #include "bb_futex.h"
@@ -876,7 +877,7 @@ static int32_t posix_cond_broadcast(void **slot)
 uintptr_t bb_switch_sync_resolve(const char *nid, int is_data, void *context)
 {
     if (is_data || !active || context != active || !nid) return 0;
-#define NID(name, fn) if (!strcmp(nid, name)) return (uintptr_t)(fn)
+#define NID(name, fn) if (bb_nid_eq(nid, name)) return (uintptr_t)(fn)
     NID("dQHWEsJtoE4#I#J", posix_attr_init);
     NID("mDmgMOGVUqg#I#J", posix_attr_type);
     NID("HF7lK46xzjY#I#J", posix_attr_destroy);

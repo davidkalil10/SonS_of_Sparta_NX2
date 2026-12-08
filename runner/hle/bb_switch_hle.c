@@ -3,6 +3,7 @@
 // bloodborne-runtime/src/runtime.c (bloodborne-native, GPL-2.0-or-later).
 // Only imports with implemented behavior are exported. Unrecognized NIDs
 // remain unresolved so the boot runner reports the first missing service.
+#include "bb_nid_eq.h"
 #include "bb_switch_hle.h"
 #include "../thread/bb_leave.h"
 #include <cpu/bbcpu.h>
@@ -1050,7 +1051,7 @@ uintptr_t bb_switch_hle_resolve_native(const char *nid, int is_data,
         {"rcQCUr0EaRU#q#q", 2}};
     if (context != active || is_data || !native) return 0;
     for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); ++i) {
-        if (strcmp(nid, tables[i].nid)) continue;
+        if (!bb_nid_eq(nid, tables[i].nid)) continue;
         const void *table = lea_rip_ret_target(native);
         if (!table) return 0;
         ctype_tables[tables[i].slot] = table;
@@ -1060,7 +1061,7 @@ uintptr_t bb_switch_hle_resolve_native(const char *nid, int is_data,
     return 0;
 }
 
-#define EXPORT(nid, function) if (!strcmp(name, nid)) return (uintptr_t)(function)
+#define EXPORT(nid, function) if (bb_nid_eq(name, nid)) return (uintptr_t)(function)
 
 uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
 {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Adapted from bloodborne-runtime/src/runtime_pad.c (bloodborne-native,
 // GPL-2.0-or-later). The input source here is libnx HID instead of SDL.
+#include "bb_nid_eq.h"
 #include "bb_switch_pad.h"
 #include "bb_switch_pad_bindings.h"
 
@@ -242,7 +243,7 @@ static int32_t guest_pad_vibration(int32_t handle, const uint8_t *motors)
     return result;
 }
 
-#define EXPORT(nid, function) if (!strcmp(name,nid)) return (uintptr_t)(function)
+#define EXPORT(nid, function) if (bb_nid_eq(name,nid)) return (uintptr_t)(function)
 uintptr_t bb_switch_pad_resolve(const char *name, int is_data, void *context)
 {
     if (!name || is_data || context != active) return 0;

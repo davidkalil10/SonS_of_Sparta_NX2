@@ -2,6 +2,7 @@
 /* Adapted from bloodborne-runtime/src/runtime_rtc.c (bloodborne-native,
  * GPL-2.0-or-later). libSceRtc ticks are microseconds since 0001-01-01. */
 #define _GNU_SOURCE
+#include "bb_nid_eq.h"
 #include "bb_switch_hle.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,7 +161,7 @@ static ABI int32_t rtc_rfc2822_local(char *out, const uint64_t *utc_tick) {
 uintptr_t bb_switch_hle_rtc_resolve(const char *name)
 {
     if (!name) return 0;
-#define RTC_EXPORT(nid, function) if (!strcmp(name,nid)) return (uintptr_t)(function)
+#define RTC_EXPORT(nid, function) if (bb_nid_eq(name,nid)) return (uintptr_t)(function)
     RTC_EXPORT("zO9UL3qIINQ#H#I",rtc_current_tick);
     RTC_EXPORT("bDEVVP4bTjQ#H#I",rtc_set_time_t);
     RTC_EXPORT("8w-H19ip48I#H#I",rtc_get_tick);

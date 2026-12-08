@@ -595,25 +595,20 @@ int bb_switch_bbgpu_active(void) { return active; }
 
 uintptr_t bb_switch_bbgpu_resolve(const char *nid, const char *symbol)
 {
-    if (!active || !nid || !symbol) return 0;
-    for (size_t i = 0; i < sizeof(owned) / sizeof(owned[0]); ++i) {
-        if (strcmp(owned[i], symbol)) continue;
+    if (!active || !nid) return 0;
+    const uintptr_t fn = bbgpu_resolve(nid);
+    if (fn) {
         static int logged;
-        const bool log_it = logged < 5;
-        if (log_it) {
-            fprintf(stderr, "bbgpu step: link: resolve %s\n", symbol);
-            fflush(stderr);
-            (void)fsync(2);
-        }
-        const uintptr_t fn = bbgpu_resolve(nid);
-        if (log_it) {
+        if (logged < 8) {
             ++logged;
-            fprintf(stderr, "bbgpu step: link: %s -> %#lx\n", symbol, (unsigned long)fn);
+            fprintf(stderr, "bbgpu step: link: %s (%s) -> %#lx\n",
+                    symbol ? symbol : "<nid>", nid, (unsigned long)fn);
             fflush(stderr);
             (void)fsync(2);
         }
         return fn;
     }
+    (void)owned;
     return 0;
 }
 

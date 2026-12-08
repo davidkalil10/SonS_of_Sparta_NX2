@@ -795,7 +795,12 @@ static int add_name(BbBoot *boot, const char *name) {
 }
 
 int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_size) {
-    static const char *const MODULES[] = {"libc.prx", "libSceFios2.prx"};
+    static const char *const MODULES[] = {
+        "sce_module/libc.prx",
+        "sce_module/libSceFios2.prx",
+        "Media/Modules/PS4Util.prx",
+        "Media/Modules/Il2cppUserAssemblies.prx",
+    };
     char path[4096];
     snprintf(path, sizeof(path), "%s/eboot.bin", game_dir);
     Module main;
@@ -827,7 +832,7 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
     {
         uint64_t end = base, next = base;
         for (size_t f = 0; f < sizeof(MODULES) / sizeof(*MODULES); ++f) {
-            snprintf(path, sizeof(path), "%s/sce_module/%s", game_dir, MODULES[f]);
+            snprintf(path, sizeof(path), "%s/%s", game_dir, MODULES[f]);
             FILE *probe = fopen(path, "rb");
             if (!probe) continue;
             fclose(probe);
@@ -850,7 +855,7 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
     for (size_t f = 0; f < sizeof(MODULES) / sizeof(*MODULES); ++f) {
         if (!present[f]) continue;
         const char *file = MODULES[f];
-        snprintf(path, sizeof(path), "%s/sce_module/%s", game_dir, file);
+        snprintf(path, sizeof(path), "%s/%s", game_dir, file);
         if (read_module(path, &m, error, error_size)) goto done;
         const Phdr *loads[256];
         int load_count = 0;

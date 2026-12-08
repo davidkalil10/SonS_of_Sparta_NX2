@@ -2,6 +2,7 @@
 // Switch adaptation of bloodborne-runtime/src/runtime_audio.c's 1.09 ABI.
 // Unknown NIDs and failed device operations never report success.
 #define _POSIX_C_SOURCE 200809L
+#include "bb_nid_eq.h"
 #include "bb_switch_audio.h"
 #include "device.h"
 
@@ -357,12 +358,12 @@ static int32_t audio_state(int32_t handle, PortState *state)
 uintptr_t bb_switch_audio_resolve(const char *nid)
 {
     if (!nid) return 0;
-    if (!strcmp(nid, "JfEPXVxhFqA#G#H")) return (uintptr_t)audio_init;
-    if (!strcmp(nid, "ekNvsT22rsY#G#H")) return (uintptr_t)audio_open;
-    if (!strcmp(nid, "b+uAV89IlxE#G#H")) return (uintptr_t)audio_volume;
-    if (!strcmp(nid, "QOQtbeDqsT4#G#H")) return (uintptr_t)audio_output;
-    if (!strcmp(nid, "s1--uE9mBFw#G#H")) return (uintptr_t)audio_close;
-    if (!strcmp(nid, "GrQ9s4IrNaQ#G#H")) return (uintptr_t)audio_state;
+    if (bb_nid_eq(nid, "JfEPXVxhFqA#G#H")) return (uintptr_t)audio_init;
+    if (bb_nid_eq(nid, "ekNvsT22rsY#G#H")) return (uintptr_t)audio_open;
+    if (bb_nid_eq(nid, "b+uAV89IlxE#G#H")) return (uintptr_t)audio_volume;
+    if (bb_nid_eq(nid, "QOQtbeDqsT4#G#H")) return (uintptr_t)audio_output;
+    if (bb_nid_eq(nid, "s1--uE9mBFw#G#H")) return (uintptr_t)audio_close;
+    if (bb_nid_eq(nid, "GrQ9s4IrNaQ#G#H")) return (uintptr_t)audio_state;
     return 0;
 }
 

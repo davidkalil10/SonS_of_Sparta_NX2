@@ -8,6 +8,7 @@
 // (bb_switch_sync.c's design), and each thread keeps the rwlocks it holds in its own table.
 // Create and destroy still hold registry_lock.
 #define _GNU_SOURCE
+#include "bb_nid_eq.h"
 #include "bb_switch_rwlock.h"
 #include "../thread/bb_leave.h"
 #include "../sync/bb_futex.h"
@@ -400,14 +401,14 @@ void bb_switch_rwlock_shutdown(BbSwitchRwlock *context)
 uintptr_t bb_switch_rwlock_resolve(const char *nid, int is_data)
 {
     if (!nid || is_data || !current()) return 0;
-    if (!strcmp(nid,"6ULAa0fq4jA#p#J")) return (uintptr_t)rw_init;
-    if (!strcmp(nid,"BB+kb08Tl9A#p#J")) return (uintptr_t)rw_destroy;
-    if (!strcmp(nid,"Ox9i0c7L5w0#p#J")) return (uintptr_t)rw_read;
-    if (!strcmp(nid,"mqdNorrB+gI#p#J")) return (uintptr_t)rw_write;
-    if (!strcmp(nid,"XD3mDeybCnk#p#J")) return (uintptr_t)rw_tryread;
-    if (!strcmp(nid,"bIHoZCTomsI#p#J")) return (uintptr_t)rw_trywrite;
-    if (!strcmp(nid,"+L98PIbGttk#p#J")) return (uintptr_t)rw_unlock;
-    if (!strcmp(nid,"iPtZRWICjrM#p#J")) return (uintptr_t)rw_timedread;
+    if (bb_nid_eq(nid,"6ULAa0fq4jA#p#J")) return (uintptr_t)rw_init;
+    if (bb_nid_eq(nid,"BB+kb08Tl9A#p#J")) return (uintptr_t)rw_destroy;
+    if (bb_nid_eq(nid,"Ox9i0c7L5w0#p#J")) return (uintptr_t)rw_read;
+    if (bb_nid_eq(nid,"mqdNorrB+gI#p#J")) return (uintptr_t)rw_write;
+    if (bb_nid_eq(nid,"XD3mDeybCnk#p#J")) return (uintptr_t)rw_tryread;
+    if (bb_nid_eq(nid,"bIHoZCTomsI#p#J")) return (uintptr_t)rw_trywrite;
+    if (bb_nid_eq(nid,"+L98PIbGttk#p#J")) return (uintptr_t)rw_unlock;
+    if (bb_nid_eq(nid,"iPtZRWICjrM#p#J")) return (uintptr_t)rw_timedread;
     if (!strcmp(nid,"adh--6nIqTk#p#J")) return (uintptr_t)rw_timedwrite;
     return 0;
 }

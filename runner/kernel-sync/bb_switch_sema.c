@@ -2,6 +2,7 @@
 /* Adapted from bloodborne-runtime/src/runtime_sema.c (GPL-2.0-or-later).
  * Preserve its PS4 ABI, token accounting, FIFO scan, and wake results. */
 #define _POSIX_C_SOURCE 200809L
+#include "bb_nid_eq.h"
 #include "bb_switch_sema.h"
 #include "../sync/bb_futex.h"
 #include "../thread/bb_leave.h"
@@ -564,11 +565,11 @@ uintptr_t bb_switch_sema_resolve(const char *nid, int is_data)
 {
     if (!nid || is_data) return 0;
     if (!atomic_load_explicit(&active_state, memory_order_acquire)) return 0;
-    if (!strcmp(nid, "188x57JYp0g#p#J")) return (uintptr_t)sem_create;
-    if (!strcmp(nid, "Zxa0VhQVTsk#p#J")) return (uintptr_t)sem_wait;
-    if (!strcmp(nid, "4czppHBiriw#p#J")) return (uintptr_t)sem_signal;
-    if (!strcmp(nid, "12wOHk8ywb0#p#J")) return (uintptr_t)sem_poll;
-    if (!strcmp(nid, "4DM06U2BNEY#p#J")) return (uintptr_t)sem_cancel;
-    if (!strcmp(nid, "R1Jvn8bSCW8#p#J")) return (uintptr_t)sem_delete;
+    if (bb_nid_eq(nid, "188x57JYp0g#p#J")) return (uintptr_t)sem_create;
+    if (bb_nid_eq(nid, "Zxa0VhQVTsk#p#J")) return (uintptr_t)sem_wait;
+    if (bb_nid_eq(nid, "4czppHBiriw#p#J")) return (uintptr_t)sem_signal;
+    if (bb_nid_eq(nid, "12wOHk8ywb0#p#J")) return (uintptr_t)sem_poll;
+    if (bb_nid_eq(nid, "4DM06U2BNEY#p#J")) return (uintptr_t)sem_cancel;
+    if (bb_nid_eq(nid, "R1Jvn8bSCW8#p#J")) return (uintptr_t)sem_delete;
     return 0;
 }

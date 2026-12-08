@@ -2,6 +2,7 @@
 // Compact heap-backed subset of bloodborne-runtime/src/runtime_memory.c.
 // The PS4 guest can only use the one writable Horizon heap view. Every
 // incompatible alias or unsupported operation fails; no fake remapping.
+#include "bb_nid_eq.h"
 #include "bb_switch_ps4mem.h"
 
 #include <inttypes.h>
@@ -747,7 +748,7 @@ void bb_switch_ps4mem_set_gpu_hooks(BbSwitchPs4Mem *m, BbSwitchPs4GpuHook map,
 uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
 {
     if (!nid || is_data || !context || context != active_memory) return 0;
-#define NID(key, target) if (!strcmp(nid, key)) return (uintptr_t)(target)
+#define NID(key, target) if (bb_nid_eq(nid, key)) return (uintptr_t)(target)
     NID("pO96TwzOm5E#p#J", direct_size);
     NID("rTXw65xmLIA#p#J", direct_allocate);
     NID("L-Q3LEjIbgA#p#J", direct_map);

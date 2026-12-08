@@ -1311,7 +1311,7 @@ static uintptr_t save_resolve(const char *nid)
         {"nKWi-N2HBV4#p#J", (uintptr_t)save_pwrite},
     };
     for (size_t i = 0; i < sizeof(exports) / sizeof(*exports); ++i)
-        if (!strcmp(nid, exports[i].nid))
+        if (bb_nid_eq(nid, exports[i].nid))
             return exports[i].fn;
     return 0;
 }

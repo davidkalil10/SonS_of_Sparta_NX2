@@ -2,6 +2,7 @@
 // Adapted from bloodborne-runtime/src/runtime_thread.c (GPL-2.0-or-later).
 // Guest entries run only through the supplied bbcpu callback.
 #define _XOPEN_SOURCE 700
+#include "bb_nid_eq.h"
 #include "bb_switch_thread.h"
 #include "bb_leave.h"
 
@@ -910,7 +911,7 @@ uintptr_t bb_switch_thread_resolve(const char *nid, int is_data, void *context)
         IMPORT("FJrT5LuUBAU#I#J", thread_exit),
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(*table); ++i)
-        if (strcmp(nid, table[i].nid) == 0) return table[i].function;
+        if (bb_nid_eq(nid, table[i].nid)) return table[i].function;
     return 0;
 }
 

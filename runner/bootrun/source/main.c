@@ -1110,24 +1110,15 @@ static void missing_function_import(const char *nid, void *context)
 static uintptr_t resolve_import(const char *nid, int is_data, void *context)
 {
     // Return exactly the counter that the interpreter exposes through guest RDTSC.
-    if (!is_data && nid && !strcmp(nid, "-2IRUCO--PM#p#J"))
+    if (!is_data && nid && bb_nid_eq(nid, "-2IRUCO--PM#p#J"))
         return (uintptr_t)bbcpu_tsc;
     const BbSwitchProviders *providers = context;
     const char *symbol = is_data ? NULL : bb_switch_import_symbol(nid);
-    // Online (config.ini online = on): the network, HTTP/SSL and NP imports the online
-    // module has (bb_switch_online.c); the rest stay with the offline versions below.
-    if (symbol) {
-        const uintptr_t net = bb_switch_online_resolve(nid, symbol);
-        if (net) {
-            bb_crash_bind(net, symbol);
-            return net;
-        }
-    }
     // The general renderer owns GNM, VideoOut and the kernel event queues.
-    if (symbol) {
+    if (!is_data) {
         const uintptr_t gpu = bb_switch_bbgpu_resolve(nid, symbol);
         if (gpu) {
-            bb_crash_bind(gpu, symbol);
+            bb_crash_bind(gpu, symbol ? symbol : nid);
             return gpu;
         }
     }
