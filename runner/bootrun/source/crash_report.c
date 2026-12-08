@@ -575,6 +575,8 @@ void bb_crash_prepare(void)
     }
 }
 
+static const size_t fault_head_len = sizeof("Sons of Sparta NX2 Switch 2 diagnostic. Armed for native process fault.\n") - 1;
+
 typedef struct { char data[2048]; size_t n; } Report;
 static void line(Report *r,const char *name,uint64_t value)
 {
@@ -603,8 +605,8 @@ void __libnx_exception_handler(ThreadExceptionDump *d)
             char key[]={'x',(char)('0'+i/10),(char)('0'+i%10),0};
             line(&r,key,d->cpu_gprs[i].x);
         }
-        if (R_SUCCEEDED(fsFileWrite(&file,0,r.data,r.n,FsWriteOption_Flush))) {
-            size_t offset=r.n; r.n=0;
+        if (R_SUCCEEDED(fsFileWrite(&file,(s64)fault_head_len,r.data,r.n,FsWriteOption_Flush))) {
+            size_t offset=fault_head_len + r.n; r.n=0;
             line(&r,"guest_rip",bbcpu_guest_rip()); line(&r,"last_host",recent.target);
             line(&r,"last_guest_pc",recent.rip); line(&r,"last_guest_sp",recent.sp);
             line(&r,"in_host_call",recent.active);

@@ -70,7 +70,7 @@ jobs:
           fi
           echo "Building label: $LABEL"
           chmod +x build.sh
-          BB_RECOMP=0 BB_LABEL="$LABEL" JOBS="$(nproc)" bash build.sh
+          BB_RECOMP=0 BB_LABEL="$LABEL" BB_ICON="$PWD/release/icon.jpg" JOBS="$(nproc)" bash build.sh
           printf '%s\n' "$LABEL" > build/version.txt
           ls -lh build/sons-of-sparta-nx2.nro
           "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm" -C -n build/runner/bloodborne-ounce.elf | grep ' [tTwW] ' > build/symbols.txt || true
