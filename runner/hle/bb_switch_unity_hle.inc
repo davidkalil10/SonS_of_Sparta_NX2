@@ -508,9 +508,8 @@ static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, int32_t init_cou
 {
     static unsigned init_log = 0;
     if (++init_log <= 25) {
-        fprintf(stderr, "SCE_SEM init #%u: sem=%p flag=%d init=%d max=%d name=%s\n",
-                init_log, (void *)sem, flag, init_count, max_count,
-                (name && (uintptr_t)name > 0x10000u) ? name : "(null)");
+        fprintf(stderr, "SCE_SEM init #%u: sem=%p flag=%d init=%d max=%#x a5=%p\n",
+                init_log, (void *)sem, flag, init_count, (unsigned)max_count, (const void *)name);
     }
     if (!sem || init_count < 0) {
         fprintf(stderr, "SEM scePthreadSemInit INVALID: sem=%p flag=%d init=%d max=%d\n",
