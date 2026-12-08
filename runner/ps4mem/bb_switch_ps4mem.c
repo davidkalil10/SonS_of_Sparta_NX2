@@ -949,6 +949,46 @@ static int32_t posix_msync_noop(void *addr, size_t len, int flags)
     return 0;
 }
 
+__attribute__((weak))
+extern int64_t bb_switch_file_pread(int fd, void *buffer, uint64_t bytes, int64_t offset);
+
+static void *posix_mmap(void *addr, uint64_t length, int prot, int flags,
+                        int fd, int64_t offset)
+{
+    if (!length) return (void *)-1;
+    const uint64_t aligned = align_up(length, PAGE);
+    void *out = (flags & MAP_FIXED_FLAG) ? addr : NULL;
+    const int map_flags = (flags & MAP_FIXED_FLAG) ? MAP_FIXED_FLAG : 0;
+    const int map_prot = (prot & 0x37) ? (prot & 0x37) : 3;
+    if (map_flexible(&out, aligned, map_prot, map_flags) != 0)
+        return (void *)-1;
+    if (fd >= 0 && !(flags & 0x1000)) { /* file-backed (not MAP_ANON) */
+        if (!bb_switch_file_pread) {
+            direct_unmap(out, aligned);
+            return (void *)-1;
+        }
+        uint64_t done = 0;
+        while (done < length) {
+            int64_t got = bb_switch_file_pread(fd, (uint8_t *)out + done,
+                                               length - done, offset + (int64_t)done);
+            if (got < 0) {
+                direct_unmap(out, aligned);
+                return (void *)-1;
+            }
+            if (got == 0) break;
+            done += (uint64_t)got;
+        }
+    }
+    return out;
+}
+
+static int32_t posix_munmap(void *addr, uint64_t length)
+{
+    if (!addr || !length) return -1;
+    const uint64_t aligned = align_up(length, PAGE);
+    return direct_unmap(addr, aligned) == 0 ? 0 : -1;
+}
+
 uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
 {
     if (!nid || is_data || !context || context != active_memory) return 0;
@@ -966,6 +1006,10 @@ uintptr_t bb_switch_ps4mem_resolve(const char *nid, int is_data, void *context)
     NID("n1-v6FgU7MQ#p#J", configured_flex_size);
     NID("C0f7TJcbfac#p#J", avail_direct_size);
     NID("tZY4+SZNFhA#p#J", posix_msync_noop);
+    NID("BPE9s9vQQXo#p#J", posix_mmap);
+    NID("UqDGjXA5yUM#p#J", posix_munmap);
+    NID("mmap", posix_mmap);
+    NID("munmap", posix_munmap);
     NID("cQke9UuBQOk#p#J", direct_unmap);
     NID("IWIBBdTHit4#p#J", map_flexible);
     NID("mL8NDH86iQI#p#J", map_flexible_named);

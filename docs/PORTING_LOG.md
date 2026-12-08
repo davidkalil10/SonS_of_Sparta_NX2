@@ -158,3 +158,11 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - Implementada a tabela de exports dos módulos pré-linkados em `BbBoot` (`runtime_prepare.h` / `runtime_prepare.c`) com cálculo nativo de PS4 NID (SHA-1 + salt PS4) em `bb_switch_unity_hle.inc`.
 - `sceKernelLoadStartModule` (`wzvqT4UqKX8`) resolve módulos já linkados (`PS4Util.prx`, `Il2cppUserAssemblies.prx`, `libc.prx`, `libSceFios2.prx`, case-insensitive) e registra em log qualquer PRX adicional solicitado pela Unity.
 - `sceKernelDlsym` (`LwG8g3niqwA`) resolve símbolos pelo NID diretamente na imagem guest e `sceKernelStopUnloadModule` (`QKd0qM58Qes`) retorna sucesso.
+
+
+### Marcos dos Runs 13–21 — IL2CPP inicializando!
+- **Auto-Updater validado no Switch 2:** atualização OTA via canal `beta` do GitHub (download HTTPS + `romfsExit()` + substituição atômica + reinício) funcionando 100%.
+- **Memória Virtual Unity (`f2842af`):** `bb_switch_ps4mem.c` passou a suportar commits `MAP_FIXED` em qualquer endereço não-aliasado da faixa `direct` com divisão automática (`carve_reserved`) de regiões `REGION_RESERVED` maiores. Zero recusas de memória — todos os pools da Unity (incluindo **1920 MiB GPU Garlic**) alocados com sucesso.
+- **Semáforos `sem_t` inline do FreeBSD/PS4 (`e8f9d70`):** corrigido `scePthreadSemInit` (aceitando `flag != 0`) e adicionado registro lazy por `guest_addr` para structs `sem_t` inline (`SEM_MAGIC = 0xffff736d`), desbloqueando todas as 5 threads `AssetGarbageCollectorHelper` + `SceFiosZlib0`/`SceFiosZlib1`.
+- **IL2CPP (`libil2cpp`) no Run 21:** `sceUserServiceInitialize`, `sceSysmoduleLoadModule`, `sceAppContentInitialize` e `sceCommonDialogInitialize` concluídos; o runtime IL2CPP abriu `/app0/Media/Metadata/global-metadata.dat` (19,39 MiB) e pediu `mmap` (`BPE9s9vQQXo`).
+- **`mmap` / `munmap`:** implementados em `bb_switch_ps4mem.c` (usando memória flexível guest + `bb_switch_file_pread` em `bb_switch_file.c` para mapeamentos file-backed).

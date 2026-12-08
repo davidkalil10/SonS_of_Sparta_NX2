@@ -842,6 +842,8 @@ static int64_t sce_read(int fd, void *buffer, uint64_t bytes)
 { return sce_result(do_read(fd, buffer, bytes)); }
 static int64_t sce_pread(int fd, void *buffer, uint64_t bytes, int64_t offset)
 { return sce_result(do_pread(fd, buffer, bytes, offset)); }
+int64_t bb_switch_file_pread(int fd, void *buffer, uint64_t bytes, int64_t offset)
+{ return do_pread(fd, buffer, bytes, offset); }
 static int64_t sce_lseek(int fd, int64_t offset, int whence)
 { return sce_result(do_lseek(fd, offset, whence)); }
 static int64_t sce_fstat(int fd, void *out)
