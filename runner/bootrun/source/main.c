@@ -2013,6 +2013,7 @@ int main(int argc, char **argv)
     {
         const int entered = enter_guest_on_big_stack(&stage.boot, image, &space, &threads,
                                                      &guest_result, error, sizeof(error));
+        report("GUEST EXIT: entered=%d result=%" PRIu64 " error=%s\n", entered, guest_result, error);
         if (entered == GUEST_LEFT || entered == GUEST_LEFT_STRAGGLERS)
             return_to_launcher(entered == GUEST_LEFT_STRAGGLERS); // does not return
         if (entered) goto done;

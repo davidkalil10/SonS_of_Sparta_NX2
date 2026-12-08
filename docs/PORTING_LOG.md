@@ -101,6 +101,11 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 7 (`5e58027`):** **PLT restore + `scePthreadSemInit` funcionaram de primeira!** `Il2cppUserAssemblies.prx` rodou 90 ms de inicialização (`scePthreadSemInit`, `memcpy`, `strlen`, funções faltantes caíram para **285**) e parou em `mqULNdimTn0` (`pthread_key_create` de `libScePosix`).
   - **Ação feita:** Adicionados todos os aliases POSIX (`libScePosix`): `pthread_key_*`, `pthread_rwlock_init`/`destroy`, `pthread_equal`, `pthread_getschedparam`/`setschedparam`, `pthread_cancel`/`setcancelstate`/`detach`, `sched_get_priority_max`/`min`, `open`/`close`/`read`/`write`/`lseek`, `chmod`/`fchmod`/`utimes`/`futimes`/`fsync`/`fcntl`/`unlink`/`ftruncate`.
 
+- **Run 8 (`c5f4256`):** **MARCO 4!!** Todos os **4 módulos PRX** (`libc.prx`, `libSceFios2.prx`, `PS4Util.prx`, **`Il2cppUserAssemblies.prx`**) terminaram a inicialização retornando `0`, e o console **entrou no `eboot.bin` (`ENTER game at image +0x13550` — main do Unity Engine!)**!
+  - O `eboot.bin` chamou `_init_env`, `atexit`, POSIX `open` (`wuCroIGjt2g`), `__error` e `scePthreadMutexDestroy`.
+  - **Bug encontrado:** `wuCroIGjt2g` (`open` da `libScePosix`) estava ligado direto em `sce_open`, que retorna código Orbis (`0x800200xx`) em vez de `-1` + `*__error() = errno`.
+  - **Ação feita:** Criados wrappers reais `posix_open` (com log dos primeiros 20 paths abertos), `posix_close`, `posix_read` e `posix_lseek` usando `posix_result(...)` em `bb_switch_file.c`, e adicionado log `GUEST EXIT` em `main.c`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

@@ -880,6 +880,21 @@ static int64_t posix_write(int fd, const void *buffer, uint64_t bytes)
     return posix_result(do_write(fd, buffer, bytes));
 }
 
+static int64_t posix_open(const char *p, int flags, int mode)
+{
+    static int logged = 0;
+    const int64_t r = do_open(p, flags, mode);
+    if (logged < 20) {
+        ++logged;
+        fprintf(stderr, "POSIX open(\"%s\", %#x) -> %lld\n", p ? p : "(null)", flags, (long long)r);
+    }
+    return posix_result(r);
+}
+
+static int64_t posix_close(int fd) { return posix_result(do_close(fd)); }
+static int64_t posix_read(int fd, void *buffer, uint64_t bytes) { return posix_result(do_read(fd, buffer, bytes)); }
+static int64_t posix_lseek(int fd, int64_t offset, int whence) { return posix_result(do_lseek(fd, offset, whence)); }
+
 static int64_t posix_stat(const char *path, void *out)
 {
     if (guest_available(out) < sizeof(GuestStat)) return posix_result(-EFAULT);
@@ -930,14 +945,10 @@ uintptr_t bb_switch_file_resolve(const char *nid, int is_data, void *context)
     }
 #endif
     EXPORT("1G3lF1Gg1k8#p#J", sce_open);
-    EXPORT("wuCroIGjt2g", sce_open);
     EXPORT("UK2Tl2DWUns#p#J", sce_close);
-    EXPORT("bY-PO6JhzhQ", sce_close);
     EXPORT("Cg4srZ6TKbU#p#J", sce_read);
-    EXPORT("AqBioC2vF3I", sce_read);
     EXPORT("+r3rMFwItV4#p#J", sce_pread);
     EXPORT("oib76F-12fk#p#J", sce_lseek);
-    EXPORT("Oy6IpwgtYOk", sce_lseek);
     EXPORT("kBwCPsYX-m4#p#J", sce_fstat);
     EXPORT("eV9wAD2riIA#p#J", sce_stat);
     if (active->guest_size) { EXPORT("4wSze92BhLI#p#J", sce_write); }
@@ -946,6 +957,10 @@ uintptr_t bb_switch_file_resolve(const char *nid, int is_data, void *context)
         EXPORT("mqQMh1zPPT8#p#J", posix_fstat);
         EXPORT("FxVZqBAA7ks#p#J", posix_write);
         EXPORT("FN4gaPmuFV8", posix_write);
+        EXPORT("wuCroIGjt2g", posix_open);
+        EXPORT("bY-PO6JhzhQ", posix_close);
+        EXPORT("AqBioC2vF3I", posix_read);
+        EXPORT("Oy6IpwgtYOk", posix_lseek);
     }
     EXPORT("taRWhTJFTgE#p#J", sce_getdirentries);
     EXPORT("lbQKqsERhtE#libSceDiscMap", discmap_on_hdd);
