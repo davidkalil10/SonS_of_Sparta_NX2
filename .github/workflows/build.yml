@@ -27,13 +27,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install host build tools and devkitPro Switch packages
+      - name: Install host build tools and verify devkitPro packages
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             cmake clang python3 xz-utils curl ca-certificates make git
-          dkp-pacman -Syu --noconfirm \
-            devkitA64 switch-tools switch-zlib switch-libpng switch-mbedtls
+          ls -la "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" \
+            "$DEVKITPRO/portlibs/switch/lib/libz.a" \
+            "$DEVKITPRO/portlibs/switch/lib/libpng16.a" \
+            "$DEVKITPRO/portlibs/switch/lib/libmbedtls.a"
 
       - name: Install ounce-devkit (libounce, OunceVK, libkaihen)
         run: |

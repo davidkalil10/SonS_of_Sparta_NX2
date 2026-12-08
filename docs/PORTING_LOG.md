@@ -39,6 +39,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
   - `runner/bootrun/CMakeLists.txt` & `build.sh`: NACP renomeado para `"Sons of Sparta"` e saída para `build/sons-of-sparta-nx2.nro`.
   - `.github/workflows/build.yml`: pipeline CI para gerar o `.nro` de Switch 2 automaticamente.
 
+### Erros e correções no CI (GitHub Actions)
+- **Erro 1 (`dkp-pacman` retornando HTTP 403 em `pkg.devkitpro.org`):** O servidor `pkg.devkitpro.org` bloqueia IPs de runners do GitHub Actions. Como a imagem `devkitpro/devkita64:latest` já vem com `devkitA64`, `switch-tools`, `switch-zlib`, `switch-libpng` e `switch-mbedtls` pré-instalados, removemos o `dkp-pacman -Syu` do workflow e passamos apenas a validar os arquivos já presentes no container.
+
 ### Próximos passos (aguardando dump `CUSA57767`)
 1. Validar o primeiro build no **GitHub Actions** (garantir que `sons-of-sparta-nx2.nro` compila sem erros e passa no `check-nro.py`).
 2. Assim que o dump descriptografado de *Sons of Sparta* (`CUSA57767`) estiver em `D:\Outros projetos\SoS PS4\`:
