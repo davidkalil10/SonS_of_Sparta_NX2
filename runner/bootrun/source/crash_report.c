@@ -315,6 +315,7 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
             host_start = armGetSystemTick();
         }
     }
+    static atomic_int trace_after_gnm = 0;
     size_t pos = hash(target);
     for (unsigned count=0; count<TABLE_SIZE && imports[pos].target; ++count, pos=(pos+1)&(TABLE_SIZE-1)) {
         Import *im=&imports[pos];
@@ -323,7 +324,21 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
             !atomic_exchange_explicit(&im->seen,1,memory_order_relaxed)) {
             fprintf(stderr,"FIRST enter %s guest PC %#" PRIxPTR "\n",im->name,rip);
             fflush(stderr);
+            if (!strcmp(im->name, "sceGnmGetTheTessellationFactorRingBufferBaseAddress"))
+                atomic_store_explicit(&trace_after_gnm, 1, memory_order_relaxed);
             return im;
+        }
+        int tr = atomic_load_explicit(&trace_after_gnm, memory_order_relaxed);
+        if (tr > 0 && tr <= 80 &&
+            strncmp(im->name, "mem", 3) != 0 &&
+            strncmp(im->name, "str", 3) != 0 &&
+            strstr(im->name, "Mutex") == NULL &&
+            strstr(im->name, "mutex") == NULL) {
+            int n = atomic_fetch_add_explicit(&trace_after_gnm, 1, memory_order_relaxed);
+            if (n <= 80) {
+                fprintf(stderr, "POST_GNM #%d enter %s rip=%#" PRIxPTR "\n", n, im->name, rip);
+                fflush(stderr);
+            }
         }
         break;
     }
@@ -560,12 +575,12 @@ void bb_crash_prepare(void)
     char path[96];
     for (unsigned i=0;i<256;++i) {
         snprintf(path,sizeof(path),"/switch/sons-of-sparta-nx2/logs/sos-fault-%03u.txt",i);
-        Result rc=fsFsCreateFile(sd,path,0,0);
+        Result rc=fsFsCreateFile(sd,path,4096,0);
         if (R_FAILED(rc)) {
             if (R_VALUE(rc)==0x402) continue; // FS path already exists
             fprintf(stderr,"Cannot create fault log (%#x)\n",rc); return;
         }
-        rc=fsFsOpenFile(sd,path,FsOpenMode_Write | FsOpenMode_Append,&file);
+        rc=fsFsOpenFile(sd,path,FsOpenMode_Write,&file);
         if (R_FAILED(rc)) return;
         const char head[]="Sons of Sparta NX2 Switch 2 diagnostic. Armed for native process fault.\n";
         file_open=R_SUCCEEDED(fsFileWrite(&file,0,head,sizeof(head)-1,FsWriteOption_Flush));

@@ -840,6 +840,8 @@ static void guest_finalize(void *dso) { bb_switch_hle_finalize(active, dso); }
 
 static __attribute__((noreturn)) void guest_exit(int status)
 {
+    fprintf(stderr, "GUEST_EXIT status=%d\n", status);
+    fflush(stderr);
     bb_switch_hle_finalize(active, NULL);
     diagnostic("Runtime: guest requested exit\n");
     exit(status);
