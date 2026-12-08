@@ -311,11 +311,22 @@ static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mod
 }
 
 // ---- POSIX & PS4 scePthreadSem semaphores (used by Unity IL2CPP / Boehm GC) ----
+#define SOS_SEM_MAGIC 0x53454D31u
 typedef struct {
+    uint32_t magic;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     int32_t value;
+    int32_t max_value;
 } SosSem;
+
+static SosSem *sos_sem_unpack(SosSem **sem)
+{
+    if (!sem) return NULL;
+    SosSem *s = *sem;
+    if (!s || (uintptr_t)s < 0x10000u || s->magic != SOS_SEM_MAGIC) return NULL;
+    return s;
+}
 
 static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
 {
@@ -323,17 +334,20 @@ static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
     if (!out_sem) return -1;
     SosSem *s = (SosSem *)calloc(1, sizeof(*s));
     if (!s) return -1;
+    s->magic = SOS_SEM_MAGIC;
     pthread_mutex_init(&s->lock, NULL);
     pthread_cond_init(&s->cond, NULL);
     s->value = (int32_t)value;
+    s->max_value = 0x7fffffff;
     *out_sem = s;
     return 0;
 }
 
 static int sos_posix_sem_destroy(SosSem **sem)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
+    s->magic = 0;
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
     free(s);
@@ -343,8 +357,8 @@ static int sos_posix_sem_destroy(SosSem **sem)
 
 static int sos_posix_sem_wait(SosSem **sem)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     while (s->value <= 0) pthread_cond_wait(&s->cond, &s->lock);
     --s->value;
@@ -354,8 +368,8 @@ static int sos_posix_sem_wait(SosSem **sem)
 
 static int sos_posix_sem_trywait(SosSem **sem)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     if (s->value > 0) {
         --s->value;
@@ -369,8 +383,8 @@ static int sos_posix_sem_trywait(SosSem **sem)
 
 static int sos_posix_sem_timedwait(SosSem **sem, const struct timespec *abstime)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     int rc = 0;
     while (s->value <= 0) {
@@ -398,8 +412,8 @@ static int sos_posix_sem_reltimedwait(SosSem **sem, uint32_t usec)
 
 static int sos_posix_sem_post(SosSem **sem)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     ++s->value;
     pthread_cond_signal(&s->cond);
@@ -409,19 +423,23 @@ static int sos_posix_sem_post(SosSem **sem)
 
 static int sos_posix_sem_getvalue(SosSem **sem, int32_t *sval)
 {
-    if (!sem || !*sem) return -1;
-    SosSem *s = *sem;
+    SosSem *s = sos_sem_unpack(sem);
+    if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     if (sval) *sval = s->value;
     pthread_mutex_unlock(&s->lock);
     return 0;
 }
 
-static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, uint32_t value, const char *name)
+static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, int32_t init_count,
+                                    int32_t max_count, const char *name)
 {
-    (void)name;
-    if (flag != 0) return (int)0x80020016u;
-    return sos_posix_sem_init(sem, 0, value) == 0 ? 0 : (int)0x8002000cu;
+    (void)flag; (void)name;
+    if (!sem || init_count < 0) return (int)0x80020016u;
+    if (sos_posix_sem_init(sem, 0, (uint32_t)init_count) != 0)
+        return (int)0x8002000cu;
+    if (max_count > 0 && *sem) (*sem)->max_value = max_count;
+    return 0;
 }
 
 static int sos_sce_pthread_sem_destroy(SosSem **sem)
