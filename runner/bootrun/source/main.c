@@ -1009,6 +1009,12 @@ static void hle_log(const char *message, void *context)
 {
     (void)context;
     report("HLE: %s", message);
+    if (log_fd >= 0) {
+        rmutexLock(&log_io_lock);
+        log_drain_held();
+        fsync(log_fd);
+        rmutexUnlock(&log_io_lock);
+    }
 }
 
 // Trophy popups on or off while the game runs (the in-game menu); the unlocks are kept either way.
@@ -1081,6 +1087,12 @@ static void memory_log(const char *message, void *context)
 {
     (void)context;
     report("MEMORY: %s", message);
+    if (log_fd >= 0) {
+        rmutexLock(&log_io_lock);
+        log_drain_held();
+        fsync(log_fd);
+        rmutexUnlock(&log_io_lock);
+    }
 }
 
 static void missing_data_import(const char *nid, void *context)
