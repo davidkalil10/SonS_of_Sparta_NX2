@@ -314,6 +314,7 @@ static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mod
 #define SOS_SEM_MAX 8192
 typedef struct {
     int used;
+    uintptr_t guest_addr;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     int32_t value;
@@ -339,7 +340,42 @@ static SosSem *sos_sem_unpack(SosSem **sem)
     if (!sem) return NULL;
     SosSem *direct = sos_sem_from_ptr((uintptr_t)sem);
     if (direct) return direct;
-    return sos_sem_from_ptr((uintptr_t)*sem);
+    SosSem *indirect = sos_sem_from_ptr((uintptr_t)*sem);
+    if (indirect) return indirect;
+
+    /* Inline PS4/FreeBSD sem_t (e.g. _magic == 0xffff736d) initialized without our sem_init */
+    const uintptr_t key = (uintptr_t)sem;
+    pthread_mutex_lock(&sos_sem_pool_lock);
+    for (int i = 0; i < SOS_SEM_MAX; ++i) {
+        if (sos_sem_pool[i].used && sos_sem_pool[i].guest_addr == key) {
+            pthread_mutex_unlock(&sos_sem_pool_lock);
+            return &sos_sem_pool[i];
+        }
+    }
+    const uint32_t magic = *(const uint32_t *)sem;
+    if ((magic & 0xffffu) == 0x736du || magic == 0) {
+        SosSem *s = NULL;
+        for (int i = 0; i < SOS_SEM_MAX; ++i) {
+            if (!sos_sem_pool[i].used) {
+                s = &sos_sem_pool[i];
+                memset(s, 0, sizeof(*s));
+                s->used = 1;
+                s->guest_addr = key;
+                pthread_mutex_init(&s->lock, NULL);
+                pthread_cond_init(&s->cond, NULL);
+                /* FreeBSD struct _sem { uint32_t _magic; uint32_t _has_waiters; uint32_t _count; } */
+                uint32_t cnt = ((const uint32_t *)sem)[2];
+                if (cnt > 100000u) cnt = 0;
+                s->value = (int32_t)cnt;
+                s->max_value = 0x7fffffff;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&sos_sem_pool_lock);
+        return s;
+    }
+    pthread_mutex_unlock(&sos_sem_pool_lock);
+    return NULL;
 }
 
 static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
@@ -353,6 +389,7 @@ static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
             s = &sos_sem_pool[i];
             memset(s, 0, sizeof(*s));
             s->used = 1;
+            s->guest_addr = (uintptr_t)out_sem;
             break;
         }
     }
@@ -366,10 +403,6 @@ static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
     s->value = (int32_t)value;
     s->max_value = 0x7fffffff;
     *out_sem = s;
-    static unsigned sem_init_log = 0;
-    if (++sem_init_log <= 10) {
-        fprintf(stderr, "SEM init #%u: out=%p -> %p val=%u\n", sem_init_log, (void *)out_sem, (void *)s, value);
-    }
     return 0;
 }
 
@@ -379,25 +412,19 @@ static int sos_posix_sem_destroy(SosSem **sem)
     if (!s) return -1;
     pthread_mutex_lock(&sos_sem_pool_lock);
     s->used = 0;
+    s->guest_addr = 0;
     pthread_mutex_unlock(&sos_sem_pool_lock);
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
-    if (sem && sos_sem_from_ptr((uintptr_t)sem) == NULL) *sem = NULL;
+    if (sem && sos_sem_from_ptr((uintptr_t)sem) == NULL &&
+        sos_sem_from_ptr((uintptr_t)*sem) != NULL)
+        *sem = NULL;
     return 0;
 }
 
 static int sos_posix_sem_wait(SosSem **sem)
 {
-    static unsigned sem_wait_log = 0;
     SosSem *s = sos_sem_unpack(sem);
-    if (++sem_wait_log <= 10 || !s) {
-        static unsigned sem_wait_err_log = 0;
-        if (sem_wait_log <= 10 || ++sem_wait_err_log <= 10) {
-            void *raw = sem ? *sem : NULL;
-            fprintf(stderr, "SEM wait #%u: arg=%p *arg=%p unpacked=%p val=%d\n",
-                    sem_wait_log, (void *)sem, raw, (void *)s, s ? s->value : -999);
-        }
-    }
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     while (s->value <= 0) pthread_cond_wait(&s->cond, &s->lock);
