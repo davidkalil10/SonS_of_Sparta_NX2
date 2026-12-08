@@ -108,6 +108,7 @@ static const char *sos_kernel_get_sandbox_word(void)
 }
 
 static int sos_kernel_noop_ok(void) { return 0; }
+static int sos_kernel_raise_exception(void) { return (int)0x80020003u; } /* SCE_KERNEL_ERROR_ESRCH */
 static int sos_getpid(void) { return 1; }
 static uintptr_t sos_signal_stub(int sig, uintptr_t handler) { (void)sig; (void)handler; return 0; }
 
@@ -822,7 +823,7 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "xQIIfJ860sk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMunlock
     if (bb_nid_eq(name, "WkwEd3N7w0Y")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelInstallExceptionHandler
     if (bb_nid_eq(name, "Qhv5ARAoOEc")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRemoveExceptionHandler
-    if (bb_nid_eq(name, "il03nluKfMk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRaiseException
+    if (bb_nid_eq(name, "il03nluKfMk")) return (uintptr_t)sos_kernel_raise_exception; // sceKernelRaiseException
     if (bb_nid_eq(name, "Wl2o5hOVZdw")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelPrintBacktraceWithModuleInfo
     if (bb_nid_eq(name, "yS8U2TGCe1A")) return (uintptr_t)sos_nanosleep;
     if (bb_nid_eq(name, "-ZR+hG7aDHw")) return (uintptr_t)sos_kernel_sleep;
