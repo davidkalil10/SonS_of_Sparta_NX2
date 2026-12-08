@@ -286,6 +286,150 @@ static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mod
     return rc;
 }
 
+// ---- POSIX & PS4 scePthreadSem semaphores (used by Unity IL2CPP / Boehm GC) ----
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    int32_t value;
+} SosSem;
+
+static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
+{
+    (void)pshared;
+    if (!out_sem) return -1;
+    SosSem *s = (SosSem *)calloc(1, sizeof(*s));
+    if (!s) return -1;
+    pthread_mutex_init(&s->lock, NULL);
+    pthread_cond_init(&s->cond, NULL);
+    s->value = (int32_t)value;
+    *out_sem = s;
+    return 0;
+}
+
+static int sos_posix_sem_destroy(SosSem **sem)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_cond_destroy(&s->cond);
+    pthread_mutex_destroy(&s->lock);
+    free(s);
+    *sem = NULL;
+    return 0;
+}
+
+static int sos_posix_sem_wait(SosSem **sem)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_mutex_lock(&s->lock);
+    while (s->value <= 0) pthread_cond_wait(&s->cond, &s->lock);
+    --s->value;
+    pthread_mutex_unlock(&s->lock);
+    return 0;
+}
+
+static int sos_posix_sem_trywait(SosSem **sem)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_mutex_lock(&s->lock);
+    if (s->value > 0) {
+        --s->value;
+        pthread_mutex_unlock(&s->lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&s->lock);
+    errno = EAGAIN;
+    return -1;
+}
+
+static int sos_posix_sem_timedwait(SosSem **sem, const struct timespec *abstime)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_mutex_lock(&s->lock);
+    int rc = 0;
+    while (s->value <= 0) {
+        if (abstime) {
+            int w = pthread_cond_timedwait(&s->cond, &s->lock, abstime);
+            if (w == ETIMEDOUT) { errno = ETIMEDOUT; rc = -1; break; }
+        } else {
+            pthread_cond_wait(&s->cond, &s->lock);
+        }
+    }
+    if (rc == 0) --s->value;
+    pthread_mutex_unlock(&s->lock);
+    return rc;
+}
+
+static int sos_posix_sem_reltimedwait(SosSem **sem, uint32_t usec)
+{
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    uint64_t ns = (uint64_t)deadline.tv_nsec + (uint64_t)usec * 1000ULL;
+    deadline.tv_sec += (time_t)(ns / 1000000000ULL);
+    deadline.tv_nsec = (long)(ns % 1000000000ULL);
+    return sos_posix_sem_timedwait(sem, &deadline);
+}
+
+static int sos_posix_sem_post(SosSem **sem)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_mutex_lock(&s->lock);
+    ++s->value;
+    pthread_cond_signal(&s->cond);
+    pthread_mutex_unlock(&s->lock);
+    return 0;
+}
+
+static int sos_posix_sem_getvalue(SosSem **sem, int32_t *sval)
+{
+    if (!sem || !*sem) return -1;
+    SosSem *s = *sem;
+    pthread_mutex_lock(&s->lock);
+    if (sval) *sval = s->value;
+    pthread_mutex_unlock(&s->lock);
+    return 0;
+}
+
+static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, uint32_t value, const char *name)
+{
+    (void)name;
+    if (flag != 0) return (int)0x80020016u;
+    return sos_posix_sem_init(sem, 0, value) == 0 ? 0 : (int)0x8002000cu;
+}
+
+static int sos_sce_pthread_sem_destroy(SosSem **sem)
+{
+    return sos_posix_sem_destroy(sem) == 0 ? 0 : (int)0x80020016u;
+}
+
+static int sos_sce_pthread_sem_wait(SosSem **sem)
+{
+    return sos_posix_sem_wait(sem) == 0 ? 0 : (int)0x80020016u;
+}
+
+static int sos_sce_pthread_sem_trywait(SosSem **sem)
+{
+    return sos_posix_sem_trywait(sem) == 0 ? 0 : (int)0x80020023u; // EAGAIN
+}
+
+static int sos_sce_pthread_sem_timedwait(SosSem **sem, uint32_t usec)
+{
+    return sos_posix_sem_reltimedwait(sem, usec) == 0 ? 0 : (int)0x8002003cu; // ETIMEDOUT
+}
+
+static int sos_sce_pthread_sem_post(SosSem **sem)
+{
+    return sos_posix_sem_post(sem) == 0 ? 0 : (int)0x80020016u;
+}
+
+static int sos_sce_pthread_sem_getvalue(SosSem **sem, int32_t *sval)
+{
+    return sos_posix_sem_getvalue(sem, sval) == 0 ? 0 : (int)0x80020016u;
+}
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -360,5 +504,22 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "7uhBFWRAS60")) return (uintptr_t)sos_ef_clear;        // sceKernelClearEventFlag
     if (bb_nid_eq(name, "PZku4ZrXJqg")) return (uintptr_t)sos_ef_cancel;       // sceKernelCancelEventFlag
     if (bb_nid_eq(name, "JTvBflhYazQ")) return (uintptr_t)sos_ef_wait;         // sceKernelWaitEventFlag
+    // POSIX & PS4 scePthreadSem semaphores
+    if (bb_nid_eq(name, "pDuPEf3m4fI")) return (uintptr_t)sos_posix_sem_init;
+    if (bb_nid_eq(name, "cDW233RAwWo")) return (uintptr_t)sos_posix_sem_destroy;
+    if (bb_nid_eq(name, "YCV5dGGBcCo")) return (uintptr_t)sos_posix_sem_wait;
+    if (bb_nid_eq(name, "WBWzsRifCEA")) return (uintptr_t)sos_posix_sem_trywait;
+    if (bb_nid_eq(name, "w5IHyvahg-o")) return (uintptr_t)sos_posix_sem_timedwait;
+    if (bb_nid_eq(name, "4SbrhCozqQU")) return (uintptr_t)sos_posix_sem_reltimedwait;
+    if (bb_nid_eq(name, "IKP8typ0QUk")) return (uintptr_t)sos_posix_sem_post;
+    if (bb_nid_eq(name, "Bq+LRV-N6Hk")) return (uintptr_t)sos_posix_sem_getvalue;
+    if (bb_nid_eq(name, "-wUggz2S5yk")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "GEnUkDZoUwY")) return (uintptr_t)sos_sce_pthread_sem_init;
+    if (bb_nid_eq(name, "Vwc+L05e6oE")) return (uintptr_t)sos_sce_pthread_sem_destroy;
+    if (bb_nid_eq(name, "C36iRE0F5sE")) return (uintptr_t)sos_sce_pthread_sem_wait;
+    if (bb_nid_eq(name, "H2a+IN9TP0E")) return (uintptr_t)sos_sce_pthread_sem_trywait;
+    if (bb_nid_eq(name, "fjN6NQHhK8k")) return (uintptr_t)sos_sce_pthread_sem_timedwait;
+    if (bb_nid_eq(name, "aishVAiFaYM")) return (uintptr_t)sos_sce_pthread_sem_post;
+    if (bb_nid_eq(name, "DjpBvGlaWbQ")) return (uintptr_t)sos_sce_pthread_sem_getvalue;
     return 0;
 }

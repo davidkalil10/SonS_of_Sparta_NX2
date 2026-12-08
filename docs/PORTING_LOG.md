@@ -92,6 +92,12 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 - **Run 5 (`0385212`):** Passou todas as 22 novas funções HLE (`sceKernelSetVirtualRangeName`, mutexes, `clock_gettime`, `memset`, alocação e mapeamento de 256 MiB de Direct Memory) e bateu na primeira instrução x86-64 AVX/SSE4.2 ainda não suportada pelo `bbcpu`: **`vpcmpistri`** (`c4 e3 79 63 c8 00`, usada pelo `libc.prx` do SDK 5.05+).
   - **Ação feita:** Implementadas todas as 8 variantes SSE4.2/AVX de comparação de strings (`PCMPISTRI`, `VPCMPISTRI`, `PCMPISTRM`, `VPCMPISTRM`, `PCMPESTRI`, `VPCMPESTRI`, `PCMPESTRM`, `VPCMPESTRM`) em `runner/bbcpu/src/cpu/interp_vec.c`, e ajustado o cache do CI com `restore-keys` para recompilar apenas `libbbcpu-switch2.a` (~5s) reaproveitando o `renderer` em cache!
 
+- **Run 6 (`d96e123`):** **MARCO 3!** `vpcmpistri` funcionou de primeira — **todos os 3 módulos de sistema (`libc.prx`, `libSceFios2.prx`, `PS4Util.prx`) inicializam 100% e retornam `0`**, e o JIT entrou no `Il2cppUserAssemblies.prx` (130 MiB do código do jogo)!
+  - **Descoberta incrível (stubs do backport PS4):** O backport PS4 (tanto 5.05 quanto 7.00-12.50, já que o jogo original é de FW 13.x) sobrescreveu 6 entradas da tabela PLT em `Il2cppUserAssemblies.prx` (`0x1218`, `0x1248`, `0x1388`, `0x13b8`, `0x1528`, `0x1558`, correspondentes às funções `scePthreadSemInit`/`Destroy`/`Wait`/`Trywait`/`Timedwait`/`Post`) com `e9 <rel32>` apontando para um stub de backport fora da imagem.
+  - **Ação feita:**
+    1. Em `runner/runtime/src/runtime_prepare.c`: restauração automática em memória de entradas PLT sobrescritas por backport (`e9 ... cc*6` → `ff 25 <disp32>` apontando para seu slot GOT original) — sem precisar modificar nenhum arquivo no SD!
+    2. Em `runner/hle/bb_switch_unity_hle.inc`: implementação completa de **ambas** as famílias `scePthreadSem*` (7 funções) e `posix_sem_*` (9 funções).
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.

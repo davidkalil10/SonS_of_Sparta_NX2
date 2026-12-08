@@ -970,6 +970,29 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
             }
         }
         if (patch_fs_loads(boot, &m.elf, base, &fs_patched)) { fail(error, error_size, "%s: fs loads", file); goto done; }
+        /* Restore PS4 backport-patched PLT stubs (e9 <rel32> .. cc*6) back to ff 25 <disp32>
+         * pointing at their own GOT slot (prev_got + 8), so our HLE exports handle them. */
+        if (modsize > 0x2000) {
+            const uint64_t scan_end = modsize < 0x10000 ? modsize : 0x10000;
+            for (uint64_t va = 0x20; va + 16 <= scan_end; va += 8) {
+                uint8_t *slot = boot->image + base + va;
+                const uint8_t *prev = boot->image + base + va - 16;
+                if (slot[0] == 0xe9 && slot[6] == 0xcc && slot[7] == 0xcc &&
+                    slot[8] == 0xcc && slot[9] == 0xcc && slot[10] == 0xcc && slot[11] == 0xcc &&
+                    prev[0] == 0xff && prev[1] == 0x25) {
+                    int32_t pdisp = 0;
+                    memcpy(&pdisp, prev + 2, 4);
+                    const int64_t got = (int64_t)(va - 16) + 6 + (int64_t)pdisp + 8;
+                    const int64_t ndisp = got - (int64_t)(va + 6);
+                    if (ndisp >= INT32_MIN && ndisp <= INT32_MAX) {
+                        const int32_t d32 = (int32_t)ndisp;
+                        slot[0] = 0xff;
+                        slot[1] = 0x25;
+                        memcpy(slot + 2, &d32, 4);
+                    }
+                }
+            }
+        }
         int has_init = 0;
         const uint64_t init = tag_value(m.tags, m.tag_count, 12, &has_init);
         struct BbBootModule *table = realloc(boot->modules, (boot->module_count + 1) * sizeof(*table));
