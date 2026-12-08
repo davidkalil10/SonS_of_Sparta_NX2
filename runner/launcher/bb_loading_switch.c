@@ -219,7 +219,7 @@ int bb_loading_failed(const char *error)
     mutexLock(&lock);
     if (menu) {
         set_step("Could not start the game");
-        push_recent("Press + to exit. The log is in sdmc:/switch/bloodborne-ounce/logs.");
+        push_recent("Press + to exit. The log is in sdmc:/switch/sons-of-sparta-nx2/logs.");
         char line[96];
         snprintf(line, sizeof(line), "%s", error && error[0] ? error : "unknown failure");
         push_recent(line);

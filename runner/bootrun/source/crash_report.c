@@ -559,7 +559,7 @@ void bb_crash_prepare(void)
     if (!sd) return;
     char path[96];
     for (unsigned i=0;i<256;++i) {
-        snprintf(path,sizeof(path),"/switch/bloodborne-ounce/logs/bloodborne-fault-%03u.txt",i);
+        snprintf(path,sizeof(path),"/switch/sons-of-sparta-nx2/logs/sos-fault-%03u.txt",i);
         Result rc=fsFsCreateFile(sd,path,0,0);
         if (R_FAILED(rc)) {
             if (R_VALUE(rc)==0x402) continue; // FS path already exists
@@ -567,7 +567,7 @@ void bb_crash_prepare(void)
         }
         rc=fsFsOpenFile(sd,path,FsOpenMode_Write | FsOpenMode_Append,&file);
         if (R_FAILED(rc)) return;
-        const char head[]="Bloodborne Switch 2 diagnostic. Armed for native process fault.\n";
+        const char head[]="Sons of Sparta NX2 Switch 2 diagnostic. Armed for native process fault.\n";
         file_open=R_SUCCEEDED(fsFileWrite(&file,0,head,sizeof(head)-1,FsWriteOption_Flush));
         if (file_open) fprintf(stderr,"Crash record on SD: %s; runner text %#" PRIxPTR "\n",
                                 path,(uintptr_t)__code_start);

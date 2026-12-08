@@ -135,10 +135,10 @@ endif()
 # The homebrew menu's name, author and version (build.sh BB_LABEL).
 set(BB_MENU_LABEL "" CACHE STRING "The version shown in the homebrew menu")
 if(BB_MENU_LABEL)
-    nx_generate_nacp(OUTPUT bloodborne-ounce.nacp NAME "Sons of Sparta" AUTHOR "SonS_of_Sparta_NX2"
+    nx_generate_nacp(OUTPUT bloodborne-ounce.nacp NAME "Sons of Sparta" AUTHOR "David Kalil"
         VERSION "${BB_MENU_LABEL}")
 else()
-    nx_generate_nacp(OUTPUT bloodborne-ounce.nacp NAME "Sons of Sparta" AUTHOR "SonS_of_Sparta_NX2")
+    nx_generate_nacp(OUTPUT bloodborne-ounce.nacp NAME "Sons of Sparta" AUTHOR "David Kalil")
 endif()
 # The menu icon (build.sh BB_ICON), made from the player's own game; libnx's default without one.
 set(BB_NRO_ICON "" CACHE FILEPATH "256x256 JPEG icon for the homebrew menu")

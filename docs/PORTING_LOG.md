@@ -167,3 +167,10 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - **IL2CPP (`libil2cpp`) no Run 21:** `sceUserServiceInitialize`, `sceSysmoduleLoadModule`, `sceAppContentInitialize` e `sceCommonDialogInitialize` concluídos; o runtime IL2CPP abriu `/app0/Media/Metadata/global-metadata.dat` (19,39 MiB) e pediu `mmap` (`BPE9s9vQQXo`).
 - **`mmap` / `munmap`:** implementados em `bb_switch_ps4mem.c` (usando memória flexível guest + `bb_switch_file_pread` em `bb_switch_file.c` para mapeamentos file-backed).
 - **Deadlock do BoehmGC Stop-The-World (Runs 23–26):** `PS4Util.prx` (`J3edELK4FvM`) usa `sceKernelRaiseException` (`il03nluKfMk`) para disparar `GC_suspend_handler` em outras threads durante `GC_stop_world()`. Como nosso stub retornava `0` sem disparar o handler, `Il2cppUserAssemblies.prx` incrementava `n_suspended` e ficava travado eternamente em `sceKernelWaitSema(SuspendSemaphore)` enquanto a `main` aguardava em `scePthreadSemWait`. Analisando o código de máquina em `+0x1275c`, `GC_stop_world` testa explicitamente `0x80020003` (`SCE_KERNEL_ERROR_ESRCH`) e pula o incremento de `n_suspended` — alterado `sceKernelRaiseException` para retornar `0x80020003` (temporário para bring-up até implementar suspensão cooperativa se necessário).
+
+### Marco Histórico — Run 28: Primeiro Frame + GNM/VideoOut 1920×1080!
+- Todos os **16 `Background Job.Worker`**, `BatchDeleteObjects`, `Loading.AsyncRead` e `Submit Done Thread` iniciados.
+- `RuntimeInitializeOnLoads.json`, `ScriptingAssemblies.json` e `globalgamemanagers` abertos e lidos!
+- **`sceVideoOutOpen` + `RegisterBuffers` (3 buffers 1920×1080 `A8R8G8B8Srgb`) + `sceVideoOutSubmitFlip` + `present: queue present` (`Loading screen: ended at the game's first frame`)** executados no Vulkan 1.4 / NVK!
+- `scePadInit` e `sceGnmGetTheTessellationFactorRingBufferBaseAddress` concluídos, seguido de um fault nativo ainda sem dump porque `crash_report.c` apontava para `/switch/bloodborne-ounce/logs/`.
+- Corrigido o caminho do crash dump para `/switch/sons-of-sparta-nx2/logs/sos-fault-NNN.txt` e atualizado o autor NACP para **David Kalil**.
