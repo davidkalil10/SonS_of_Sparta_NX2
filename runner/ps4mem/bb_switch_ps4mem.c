@@ -255,9 +255,17 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
     // allocation that fits in a window is placed so as not to cross a boundary; only if that
     // finds no room is it placed anywhere.
     const uint64_t window = UINT64_C(2048) << 20;
+    uint64_t pref_align = alignment;
+    if (size >= (UINT64_C(4) << 20) && pref_align < (UINT64_C(4) << 20) &&
+        (m->direct_base % (UINT64_C(4) << 20)) == 0)
+        pref_align = UINT64_C(4) << 20;
+    else if (size >= (UINT64_C(2) << 20) && pref_align < (UINT64_C(2) << 20) &&
+             (m->direct_base % (UINT64_C(2) << 20)) == 0)
+        pref_align = UINT64_C(2) << 20;
     pthread_mutex_lock(&m->lock);
     int slot = free_block(m);
     for (int pass = 0; pass < 2 && slot >= 0; ++pass) {
+        const uint64_t pass_align = pass == 0 ? pref_align : alignment;
         const bool avoid = pass == 0 && size <= window;
         // One larger than a window (Bloodborne's 2287 MiB GPU heap) must cross a boundary;
         // it starts on one, so the next boundary is as far into it as possible (at 2 GiB of
@@ -270,24 +278,24 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
                      (unsigned long long)(size >> 20));
             note(m, message);
         }
-        uint64_t at = align_up((uint64_t)low, alignment);
+        uint64_t at = align_up((uint64_t)low, pass_align);
         while (at <= end && size <= end - at) {
             bool found = false;
             for (int i = 0; i < MAX_BLOCKS; ++i) {
                 DirectBlock *b = &m->blocks[i];
                 if (b->used && at < b->phys + b->bytes &&
                     b->phys < at + size) {
-                    at = align_up(b->phys + b->bytes, alignment);
+                    at = align_up(b->phys + b->bytes, pass_align);
                     found = true;
                     break;
                 }
             }
             if (!found && avoid && at / window != (at + size - 1) / window) {
-                at = align_up((at / window + 1) * window, alignment);
+                at = align_up((at / window + 1) * window, pass_align);
                 continue;
             }
             if (!found && window_start && at % window) {
-                at = align_up((at / window + 1) * window, alignment);
+                at = align_up((at / window + 1) * window, pass_align);
                 continue;
             }
             if (!found) {
@@ -329,8 +337,19 @@ static int32_t direct_map(void **out, uint64_t size, int prot, int flags,
     const uintptr_t address = m->direct_base + (uint64_t)physical;
     if (address % alignment || ((flags & MAP_FIXED_FLAG) &&
                                 (uintptr_t)*out != address)) {
+        static unsigned refuse_log_count = 0;
+        const unsigned n = ++refuse_log_count;
+        void *req = *out;
         pthread_mutex_unlock(&m->lock);
-        note(m, "PS4 direct-memory alias refused: fixed address differs from heap identity view\n");
+        if (n <= 20) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "PS4 direct-memory map refused #%u: out=%p identity=%p size=%#llx phys=%#llx align=%#llx flags=%#x prot=%#x\n",
+                     n, req, (void *)address,
+                     (unsigned long long)size, (unsigned long long)physical,
+                     (unsigned long long)alignment, flags, prot);
+            note(m, msg);
+        }
         return NO_MEMORY;
     }
     int type = 0;
@@ -511,7 +530,17 @@ static int32_t reserve_range(void **inout, uint64_t size, int flags,
     const int32_t result = put_region(m, address, size, 0,
                                       REGION_RESERVED, 0, 0, flags);
     if (!result) *inout = (void *)address;
+    static unsigned reserve_log_count = 0;
+    const unsigned rn = ++reserve_log_count;
     pthread_mutex_unlock(&m->lock);
+    if (rn <= 20) {
+        char msg[200];
+        snprintf(msg, sizeof(msg),
+                 "PS4 reserve_range #%u: res=%d addr=%p size=%#llx align=%#llx flags=%#x\n",
+                 rn, result, (void *)address, (unsigned long long)size,
+                 (unsigned long long)alignment, flags);
+        note(m, msg);
+    }
     return result;
 }
 
