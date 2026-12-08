@@ -63,10 +63,14 @@ jobs:
           chmod +x build.sh
           BB_RECOMP=0 BB_LABEL="$LABEL" JOBS="$(nproc)" bash build.sh
           ls -lh build/sons-of-sparta-nx2.nro
+          "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-addr2line" -f -C -e build/runner/bloodborne-ounce.elf 0x8598ec 0x8598e8 || true
+          "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm" -C -n build/runner/bloodborne-ounce.elf | grep ' [tTwW] ' > build/symbols.txt || true
 
       - name: Upload NRO artifact
         uses: actions/upload-artifact@v4
         with:
           name: sons-of-sparta-nx2-nro
-          path: build/sons-of-sparta-nx2.nro
+          path: |
+            build/sons-of-sparta-nx2.nro
+            build/symbols.txt
           if-no-files-found: error

@@ -1482,11 +1482,30 @@ static void boot_trace(const char *msg)
 
 extern const char __code_start[];
 
+static void early_abort_handler(int sig)
+{
+    fprintf(stderr, "EARLY SIGABRT(%d) backtrace (code=%p):\n", sig, (const void *)__code_start);
+    const uintptr_t *fp = (const uintptr_t *)__builtin_frame_address(0);
+    for (int i = 0; i < 16 && fp && !((uintptr_t)fp & 15); ++i) {
+        const uintptr_t *next = (const uintptr_t *)fp[0];
+        const uintptr_t lr = fp[1];
+        if (!lr) break;
+        fprintf(stderr, "  #%d: %#lx (off %#lx)\n", i, (unsigned long)lr,
+                (unsigned long)(lr >= (uintptr_t)__code_start ? lr - (uintptr_t)__code_start : 0));
+        if (next <= fp || (uintptr_t)next - (uintptr_t)fp > 0x100000) break;
+        fp = next;
+    }
+    fflush(stderr);
+    (void)fsync(fileno(stderr));
+    _exit(1);
+}
+
 void userAppInit(void)
 {
     mkdir(BB_DIR, 0777);
     if (freopen(BB_DIR "/early-stderr.log", "w", stderr))
         setvbuf(stderr, NULL, _IONBF, 0);
+    signal(SIGABRT, early_abort_handler);
     const BbGuestHeapInfo *h = bb_guest_heap_info();
     char buf[256];
     snprintf(buf, sizeof(buf),
