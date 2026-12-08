@@ -1090,6 +1090,110 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         vwrite(cpu, in, &in->op[0], &r, in->op[0].type == OP_MEM ? in->op[0].size : 16);
         return 1;
     }
+    /* ---- SSE4.2 / AVX packed string compare ---- */
+    case M(PCMPISTRI): case M(VPCMPISTRI):
+    case M(PCMPISTRM): case M(VPCMPISTRM):
+    case M(PCMPESTRI): case M(VPCMPESTRI):
+    case M(PCMPESTRM): case M(VPCMPESTRM): {
+        const BbVec a = vread(cpu, in, &in->op[0]);
+        const BbVec b = vread(cpu, in, &in->op[1]);
+        const uint8_t imm = (uint8_t)in->op[2].disp;
+        const int is_word = imm & 1;
+        const int is_signed = (imm >> 1) & 1;
+        const int agg = (imm >> 2) & 3;
+        const int pol = (imm >> 4) & 3;
+        const int sel = (imm >> 6) & 1;
+        const int n = is_word ? 8 : 16;
+        const int is_explicit = (m == M(PCMPESTRI) || m == M(VPCMPESTRI) ||
+                                 m == M(PCMPESTRM) || m == M(VPCMPESTRM));
+        const int is_mask = (m == M(PCMPISTRM) || m == M(VPCMPISTRM) ||
+                             m == M(PCMPESTRM) || m == M(VPCMPESTRM));
+        int32_t ea[16], eb[16];
+        for (int i = 0; i < n; ++i) {
+            if (is_word) {
+                ea[i] = is_signed ? (int32_t)(int16_t)a.w[i] : (int32_t)a.w[i];
+                eb[i] = is_signed ? (int32_t)(int16_t)b.w[i] : (int32_t)b.w[i];
+            } else {
+                ea[i] = is_signed ? (int32_t)(int8_t)a.b[i] : (int32_t)a.b[i];
+                eb[i] = is_signed ? (int32_t)(int8_t)b.b[i] : (int32_t)b.b[i];
+            }
+        }
+        int len1 = n, len2 = n;
+        if (is_explicit) {
+            int64_t r1 = (int64_t)(int32_t)cpu->r[RAX];
+            int64_t r2 = (int64_t)(int32_t)cpu->r[RDX];
+            if (r1 < 0) r1 = -r1;
+            if (r2 < 0) r2 = -r2;
+            len1 = r1 > n ? n : (int)r1;
+            len2 = r2 > n ? n : (int)r2;
+        } else {
+            for (int i = 0; i < n; ++i) if (ea[i] == 0) { len1 = i; break; }
+            for (int i = 0; i < n; ++i) if (eb[i] == 0) { len2 = i; break; }
+        }
+        uint32_t res1 = 0;
+        if (agg == 0) { /* equal any */
+            for (int j = 0; j < len2; ++j)
+                for (int i = 0; i < len1; ++i)
+                    if (ea[i] == eb[j]) { res1 |= 1u << j; break; }
+        } else if (agg == 1) { /* ranges */
+            for (int j = 0; j < len2; ++j)
+                for (int i = 0; i + 1 < len1; i += 2)
+                    if (eb[j] >= ea[i] && eb[j] <= ea[i + 1]) { res1 |= 1u << j; break; }
+        } else if (agg == 2) { /* equal each */
+            for (int i = 0; i < n; ++i) {
+                const int v1 = i < len1, v2 = i < len2;
+                if ((!v1 && !v2) || (v1 && v2 && ea[i] == eb[i])) res1 |= 1u << i;
+            }
+        } else { /* equal ordered */
+            for (int j = 0; j < n; ++j) {
+                int match = 1;
+                for (int i = 0; i < len1; ++i) {
+                    if (j + i >= n) break;
+                    if (j + i >= len2 || ea[i] != eb[j + i]) { match = 0; break; }
+                }
+                if (match && (len1 == 0 || j < len2)) res1 |= 1u << j;
+            }
+        }
+        const uint32_t all_bits = (1u << n) - 1u;
+        const uint32_t valid2 = len2 >= n ? all_bits : ((1u << len2) - 1u);
+        uint32_t res2 = res1;
+        if (pol == 1) res2 = (~res1) & all_bits;
+        else if (pol == 3) res2 = (res1 & ~valid2) | ((~res1) & valid2);
+        res2 &= all_bits;
+        if (is_mask) {
+            BbVec r;
+            memset(&r, 0, sizeof(r));
+            if (!sel) {
+                r.w[0] = (uint16_t)res2;
+            } else {
+                for (int i = 0; i < n; ++i) {
+                    if (res2 & (1u << i)) {
+                        if (is_word) r.w[i] = 0xffffu;
+                        else r.b[i] = 0xffu;
+                    }
+                }
+            }
+            memcpy(cpu->v[0].b, r.b, 16);
+            if (in->vex) memset(cpu->v[0].b + 16, 0, 16);
+        } else {
+            int idx = n;
+            if (res2) {
+                if (!sel) {
+                    for (int i = 0; i < n; ++i) if (res2 & (1u << i)) { idx = i; break; }
+                } else {
+                    for (int i = n - 1; i >= 0; --i) if (res2 & (1u << i)) { idx = i; break; }
+                }
+            }
+            cpu->r[RCX] = (uint64_t)idx;
+        }
+        uint64_t f = cpu->flags & ~(uint64_t)F_ARITH;
+        if (res2) f |= F_CF;
+        if (len2 < n) f |= F_ZF;
+        if (len1 < n) f |= F_SF;
+        if (res2 & 1u) f |= F_OF;
+        cpu->flags = f;
+        return 1;
+    }
     /* ---- state ---- */
     case M(LDMXCSR): case M(VLDMXCSR):
         cpu->mxcsr = (uint32_t)bb_load(bbcpu_addr(cpu, in, &in->op[0]), 4);

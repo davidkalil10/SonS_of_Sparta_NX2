@@ -46,15 +46,16 @@ jobs:
           tar -xJf "/tmp/ounce-devkit/${OUNCE_DEVKIT_TARBALL}" -C "$DEVKITPRO"
           ls -la "$DEVKITPRO/libounce" "$DEVKITPRO/portlibs/switch2/lib"
 
-      - name: Cache prebuilt static libraries (renderer, online, zydis, cpu)
+      - name: Cache prebuilt static libraries (renderer, online, zydis)
         uses: actions/cache@v4
         with:
           path: |
             build/renderer/libbbgpu-switch.a
             build/online/libbbnet-switch.a
             build/zydis
-            build/cpu/libbbcpu-switch2.a
-          key: libs-${{ env.OUNCE_DEVKIT_TAG }}-${{ hashFiles('renderer/**', 'online/**', 'third_party/zydis/**', 'runner/cpu/**', 'runner/bbcpu/**') }}
+          key: libs-${{ env.OUNCE_DEVKIT_TAG }}-${{ hashFiles('renderer/**', 'online/**', 'third_party/zydis/**') }}
+          restore-keys: |
+            libs-${{ env.OUNCE_DEVKIT_TAG }}-
 
       - name: Build sons-of-sparta-nx2.nro (BB_RECOMP=0, kaiHEN JIT enabled)
         run: |

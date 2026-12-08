@@ -51,11 +51,7 @@ if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$prefix/lib/libZydis.a" ]]; then
 else
     echo "Using cached $prefix/lib/libZydis.a"
 fi
-if [[ ${FORCE_REBUILD:-0} == 1 || ! -f "$build/cpu/libbbcpu-switch2.a" ]]; then
-    make -j"$jobs" -C "$root/runner/cpu" "BUILD=$build/cpu" "ZYDIS_PREFIX=$prefix"
-else
-    echo "Using cached $build/cpu/libbbcpu-switch2.a"
-fi
+make -j"$jobs" -C "$root/runner/cpu" "BUILD=$build/cpu" "ZYDIS_PREFIX=$prefix"
 
 "$cmake_bin" -S "$root/runner/bootrun" -B "$build/runner" "${common[@]}" "-DBB_TOP=$root" \
     "-DBB_ZYDIS=$prefix" "-DBB_CPU_LIB=$build/cpu/libbbcpu-switch2.a" \
