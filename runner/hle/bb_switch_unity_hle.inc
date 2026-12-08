@@ -93,6 +93,28 @@ static int sos_nanosleep(const struct timespec *req, struct timespec *rem)
     return nanosleep(req, rem);
 }
 
+static unsigned int sos_kernel_sleep(unsigned int seconds)
+{
+    struct timespec ts = { .tv_sec = (time_t)seconds, .tv_nsec = 0 };
+    nanosleep(&ts, NULL);
+    return 0;
+}
+
+static int sos_pthread_getname(uintptr_t tid, char *out)
+{
+    (void)tid;
+    if (out) snprintf(out, 32, "thread");
+    return 0;
+}
+
+static int sos_convert_time(int64_t t, int64_t *out)
+{
+    if (out) *out = t;
+    return 0;
+}
+
+static uintptr_t sos_return_null(void) { return 0; }
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -123,8 +145,22 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "il03nluKfMk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRaiseException
     if (bb_nid_eq(name, "Wl2o5hOVZdw")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelPrintBacktraceWithModuleInfo
     if (bb_nid_eq(name, "yS8U2TGCe1A")) return (uintptr_t)sos_nanosleep;
+    if (bb_nid_eq(name, "-ZR+hG7aDHw")) return (uintptr_t)sos_kernel_sleep;
     if (bb_nid_eq(name, "HoLVWNanBBc")) return (uintptr_t)sos_getpid;
     if (bb_nid_eq(name, "VADc3MNQ3cM")) return (uintptr_t)sos_signal_stub;
     if (bb_nid_eq(name, "crb5j7mkk1c")) return (uintptr_t)sos_kernel_noop_ok; // _is_signal_return
+    // AddressSanitizer / libc.prx startup hooks (ASan disabled -> NULL/0)
+    if (bb_nid_eq(name, "bnZxYgAFeA0")) return (uintptr_t)sos_return_null;    // sceKernelGetSanitizerNewReplaceExternal
+    if (bb_nid_eq(name, "py6L8jiVAN8")) return (uintptr_t)sos_return_null;    // sceKernelGetSanitizerMallocReplaceExternal
+    if (bb_nid_eq(name, "jh+8XiK4LeE")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelIsAddressSanitizerEnabled
+    // Additional pthread / kernel / time stubs
+    if (bb_nid_eq(name, "How7B8Oet6k")) return (uintptr_t)sos_pthread_getname; // scePthreadGetname
+    if (bb_nid_eq(name, "m5-2bsNfv7s")) return (uintptr_t)sos_kernel_noop_ok;  // scePthreadCondattrInit
+    if (bb_nid_eq(name, "waPcxYiR3WA")) return (uintptr_t)sos_kernel_noop_ok;  // scePthreadCondattrDestroy
+    if (bb_nid_eq(name, "fgIsQ10xYVA")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelChmod
+    if (bb_nid_eq(name, "0Cq8ipKr9n0")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelUtimes
+    if (bb_nid_eq(name, "0NTHN1NKONI")) return (uintptr_t)sos_convert_time;    // sceKernelConvertLocaltimeToUtc
+    if (bb_nid_eq(name, "-o5uEDpN+oY")) return (uintptr_t)sos_convert_time;    // sceKernelConvertUtcToLocaltime
+    if (bb_nid_eq(name, "4fU5yvOkVG4")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleGetModuleInfoForUnwind
     return 0;
 }

@@ -80,6 +80,9 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
   - **kaiHEN JIT (`x86-64 → ARM64`)** alocou 16 MiB e executou o código real de entrada do `libc.prx` até parar limpo no 1º import ainda não implementado: `rNhWz+lvOMU` (`_sceKernelSetThreadDtors`).
 - **Ação feita:** Criado `runner/hle/bb_switch_unity_hle.inc` implementando o primeiro lote de imports de startup do `libc.prx` + Unity PS4 (`_sceKernelSetThreadDtors`, `_sceKernelSetThreadAtexitCount`, `_sceKernelSetThreadAtexitReport`, `__pthread_cxa_finalize`, `scePthreadKey*` / TLS, `sceKernelIsNeoMode`, `sceKernelGetCpumode*`, `sceKernelGet*SdkVersion`, `sceKernelGetProcessName`, `sceKernelGetFsSandboxRandomWord`, `sceKernelMprotect`/`Mlock`/`Munlock`, `sceKernelInstallExceptionHandler`/`RaiseException`, `nanosleep`, `getpid`, `signal`).
 
+- **Run 2 (`2f16c97`):** Passou `_sceKernelSetThreadDtors`, executou 46 ms de código JIT em `libc.prx` e parou limpo em `bnZxYgAFeA0` (`sceKernelGetSanitizerNewReplaceExternal`).
+  - **Ação feita:** Adicionados `sceKernelGetSanitizerNewReplaceExternal` / `MallocReplaceExternal` / `IsAddressSanitizerEnabled`, `sceKernelSleep`, `scePthreadGetname`, `scePthreadCondattrInit`/`Destroy`, `pthread_rwlock_rdlock`/`wrlock`/`unlock` (aliases POSIX em `bb_switch_rwlock.c`), `sceKernelChmod`, `sceKernelUtimes`, `sceKernelConvertLocaltimeToUtc`/`UtcToLocaltime`, `sceSysmoduleGetModuleInfoForUnwind`.
+
 ### Próximos passos
 1. Validar build no GitHub Actions com essas correções.
 2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
