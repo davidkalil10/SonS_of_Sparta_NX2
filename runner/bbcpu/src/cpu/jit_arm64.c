@@ -3104,7 +3104,7 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
                 if (seen_rips[s] == cpu->rip) { found = 1; break; }
                 if (seen_rips[s] == 0) { seen_rips[s] = cpu->rip; break; }
             }
-            if (!found && new_lines < 400) {
+            if (!found && new_lines < 2500) {
                 ++new_lines;
                 const uint64_t base = bb_image_base_for_reports();
                 const uint64_t off = (cpu->rip >= base) ? (cpu->rip - base) : cpu->rip;
@@ -3113,7 +3113,6 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
                         (unsigned)block->count,
                         block->count ? ZydisMnemonicGetString((ZydisMnemonic)block->insn[0].mnemonic) : "?");
                 fflush(stderr);
-                (void)fsync(fileno(stderr));
             }
         }
         void *code = __atomic_load_n(&block->jit_code, __ATOMIC_ACQUIRE);
