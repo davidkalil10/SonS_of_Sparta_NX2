@@ -425,6 +425,21 @@ static void line_flush(void)
             }
         }
         log_write(line_pending, line_pending_len);
+        if (line_pending_len < sizeof(line_pending)) {
+            line_pending[line_pending_len] = 0;
+            if (strstr(line_pending, "Error") || strstr(line_pending, "error") ||
+                strstr(line_pending, "[SCE]") || strstr(line_pending, "FAIL") ||
+                strstr(line_pending, "abort") || strstr(line_pending, "assert")) {
+                fwrite(line_pending, 1, line_pending_len, stderr);
+                fflush(stderr);
+                if (log_fd >= 0) {
+                    rmutexLock(&log_io_lock);
+                    log_drain_held();
+                    fsync(log_fd);
+                    rmutexUnlock(&log_io_lock);
+                }
+            }
+        }
     }
     line_pending_len = 0;
     if (driver_failed) gpu_error_notifications("at the driver's first error");

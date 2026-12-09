@@ -336,7 +336,19 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
             strstr(im->name, "mutex") == NULL) {
             int n = atomic_fetch_add_explicit(&trace_after_gnm, 1, memory_order_relaxed);
             if (n <= 80) {
-                fprintf(stderr, "POST_GNM #%d enter %s rip=%#" PRIxPTR "\n", n, im->name, rip);
+                uintptr_t grip = bbcpu_guest_rip();
+                fprintf(stderr, "POST_GNM #%d enter %s guest_off=+%#" PRIxPTR " sp=%#" PRIxPTR "\n",
+                        n, im->name, (grip >= image_base) ? (grip - image_base) : grip, sp);
+                if (!strcmp(im->name, "_sigprocmask") && sp > 0x10000u) {
+                    const uint64_t *stk = (const uint64_t *)sp;
+                    fprintf(stderr, "  SIGPROCMASK stack:");
+                    for (int k = 0; k < 16; ++k) {
+                        uint64_t v = stk[k];
+                        if (v >= image_base && v < image_base + 0x10000000ULL)
+                            fprintf(stderr, " +%#" PRIx64, v - image_base);
+                    }
+                    fprintf(stderr, "\n");
+                }
                 fflush(stderr);
             }
         }
