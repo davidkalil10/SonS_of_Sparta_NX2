@@ -376,6 +376,12 @@ int bb_boot_prepare(const char *game_dir, BbBoot *boot, char *error, size_t erro
     boot->loads = calloc((size_t)load_count, sizeof(*boot->loads));
     if (!boot->image || !boot->loads) { fail(error, error_size, "out of memory"); goto done; }
     boot->size = size, boot->entry = elf.entry, boot->load_count = (size_t)load_count;
+    boot->seg0_size = load_count > 0 ? loads[0]->memsz : size;
+    const Phdr *main_eh = first_of(&elf, 0x6474e550u);
+    if (main_eh) {
+        boot->eh_frame_hdr = main_eh->vaddr;
+        boot->eh_frame_hdr_size = main_eh->memsz;
+    }
     const Bytes e = {elf.elf, elf.elf_size};
     for (int i = 0; i < load_count; ++i) {
         const Phdr *p = loads[i];
@@ -1011,9 +1017,15 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
         if (!table) goto oom;
         boot->modules = table;
         struct BbBootModule *mod_entry = &boot->modules[boot->module_count++];
+        const Phdr *mod_eh = first_of(&m.elf, 0x6474e550u);
+        const Phdr *mod_seg0 = first_of(&m.elf, PT_LOAD);
         *mod_entry = (struct BbBootModule){
             base, modsize, base + (has_init ? init : 0), tls ? base + tls->vaddr : 0, tls ? tls->memsz : 0,
-            tls ? tls->filesz : 0, module_id, {0}};
+            tls ? tls->filesz : 0, module_id,
+            mod_seg0 ? mod_seg0->memsz : modsize,
+            mod_eh ? base + mod_eh->vaddr : 0,
+            mod_eh ? mod_eh->memsz : 0,
+            {0}};
         const char *base_name = strrchr(file, '/');
         snprintf(mod_entry->name, sizeof(mod_entry->name), "%s", base_name ? base_name + 1 : file);
         base = (base + modsize + 65535) & ~(uint64_t)65535;

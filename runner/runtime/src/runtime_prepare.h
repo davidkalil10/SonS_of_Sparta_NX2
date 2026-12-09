@@ -11,7 +11,7 @@ typedef struct { uint64_t vaddr, memsz, flags; } BbBootLoad;
 typedef struct { uint64_t target, kind; int64_t value, addend; } BbBootReloc;
 
 typedef struct {
-    uint64_t size, entry;
+    uint64_t size, entry, seg0_size, eh_frame_hdr, eh_frame_hdr_size;
     int init_env_is_ret; /* libc.prx's _init_env is a bare ret (checked, never assumed) */
     BbBootLoad *loads;
     size_t load_count;
@@ -26,7 +26,7 @@ typedef struct {
      * resolve natively, the executable's process parameters and TLS. */
     int linked;
     uint64_t procparam, main_tls[4]; /* main_tls: vaddr, filesz, memsz, align */
-    struct BbBootModule { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; char name[64]; } *modules;
+    struct BbBootModule { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module, seg0_size, eh_frame_hdr, eh_frame_hdr_size; char name[64]; } *modules;
     size_t module_count;
     struct BbBootBinding { uint64_t index, address, kind; } *bindings;
     size_t binding_count;

@@ -1958,9 +1958,17 @@ int main(int argc, char **argv)
     }
     bb_switch_hle_set_procparam(&hle, stage.boot.procparam
                                ? image + stage.boot.procparam : NULL);
+    bb_switch_hle_register_unwind_module(
+        &hle, "eboot.bin", (uintptr_t)image, (size_t)stage.boot.seg0_size,
+        stage.boot.eh_frame_hdr ? (uintptr_t)(image + stage.boot.eh_frame_hdr) : 0,
+        (size_t)stage.boot.eh_frame_hdr_size);
     for (size_t i = 0; i < stage.boot.module_count; ++i) {
         const struct BbBootModule *module = &stage.boot.modules[i];
         bb_switch_hle_register_linked_module(&hle, (uintptr_t)image, module->name);
+        bb_switch_hle_register_unwind_module(
+            &hle, module->name, (uintptr_t)(image + module->base), (size_t)module->seg0_size,
+            module->eh_frame_hdr ? (uintptr_t)(image + module->eh_frame_hdr) : 0,
+            (size_t)module->eh_frame_hdr_size);
         if (!module->tls_module) continue;
         if (module->tls_address >= stage.boot.size ||
             module->tls_filesz > stage.boot.size - module->tls_address ||

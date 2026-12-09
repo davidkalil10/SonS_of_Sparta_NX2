@@ -611,6 +611,81 @@ static SosLinkedExport *sos_linked_exports = NULL;
 static size_t sos_linked_export_count = 0;
 static size_t sos_linked_export_cap = 0;
 
+typedef struct {
+    char name[64];
+    uintptr_t seg0_addr;
+    size_t seg0_size;
+    uintptr_t eh_frame_hdr_addr;
+    size_t eh_frame_hdr_size;
+    uintptr_t eh_frame_addr;
+    size_t eh_frame_size;
+} SosUnwindModule;
+
+static SosUnwindModule sos_unwind_modules[SOS_MAX_LINKED_MODULES + 1];
+static size_t sos_unwind_module_count = 0;
+
+void bb_switch_hle_register_unwind_module(BbSwitchHle *hle, const char *name,
+                                          uintptr_t seg0_addr, size_t seg0_size,
+                                          uintptr_t eh_frame_hdr_addr, size_t eh_frame_hdr_size)
+{
+    (void)hle;
+    if (!name || !seg0_addr || !seg0_size || sos_unwind_module_count >= SOS_MAX_LINKED_MODULES + 1)
+        return;
+    SosUnwindModule *u = &sos_unwind_modules[sos_unwind_module_count++];
+    memset(u, 0, sizeof(*u));
+    snprintf(u->name, sizeof(u->name), "%s", name);
+    u->seg0_addr = seg0_addr;
+    u->seg0_size = seg0_size;
+    u->eh_frame_hdr_addr = eh_frame_hdr_addr;
+    u->eh_frame_hdr_size = eh_frame_hdr_size;
+    if (eh_frame_hdr_addr && eh_frame_hdr_size >= 8) {
+        const uint8_t *hdr = (const uint8_t *)eh_frame_hdr_addr;
+        if (hdr[0] == 1 && hdr[1] == 0x1b) {
+            int32_t rel = 0;
+            memcpy(&rel, hdr + 4, 4);
+            uintptr_t eh_addr = (uintptr_t)((intptr_t)(eh_frame_hdr_addr + 4) + (intptr_t)rel);
+            u->eh_frame_addr = eh_addr;
+            if (eh_addr < eh_frame_hdr_addr)
+                u->eh_frame_size = eh_frame_hdr_addr - eh_addr;
+            else if (seg0_addr + seg0_size > eh_addr)
+                u->eh_frame_size = (seg0_addr + seg0_size) - eh_addr;
+        }
+    }
+}
+
+typedef struct {
+    uint64_t st_size;
+    char name[256];
+    uint64_t eh_frame_hdr_addr;
+    uint64_t eh_frame_addr;
+    uint64_t eh_frame_size;
+    uint64_t seg0_addr;
+    uint64_t seg0_size;
+} SosModuleInfoForUnwind;
+
+static int32_t sos_get_module_info_for_unwind(uintptr_t addr, int32_t flags,
+                                              SosModuleInfoForUnwind *info)
+{
+    (void)flags;
+    if (!info) return (int32_t)0x8002000e; // EFAULT
+    for (size_t i = 0; i < sos_unwind_module_count; ++i) {
+        const SosUnwindModule *u = &sos_unwind_modules[i];
+        if (addr >= u->seg0_addr && addr < u->seg0_addr + u->seg0_size) {
+            uint64_t st_size = info->st_size;
+            memset(info, 0, sizeof(*info));
+            info->st_size = st_size ? st_size : sizeof(*info);
+            snprintf(info->name, sizeof(info->name), "%s", u->name);
+            info->eh_frame_hdr_addr = (uint64_t)u->eh_frame_hdr_addr;
+            info->eh_frame_addr = (uint64_t)u->eh_frame_addr;
+            info->eh_frame_size = (uint64_t)u->eh_frame_size;
+            info->seg0_addr = (uint64_t)u->seg0_addr;
+            info->seg0_size = (uint64_t)u->seg0_size;
+            return 0;
+        }
+    }
+    return (int32_t)0x80020002; // ENOENT
+}
+
 void bb_switch_hle_register_linked_module(BbSwitchHle *hle, uintptr_t image_base,
                                           const char *name)
 {
@@ -936,12 +1011,12 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "0Cq8ipKr9n0")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelUtimes
     if (bb_nid_eq(name, "0NTHN1NKONI")) return (uintptr_t)sos_convert_time;    // sceKernelConvertLocaltimeToUtc
     if (bb_nid_eq(name, "-o5uEDpN+oY")) return (uintptr_t)sos_convert_time;    // sceKernelConvertUtcToLocaltime
-    if (bb_nid_eq(name, "4fU5yvOkVG4")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleGetModuleInfoForUnwind
+    if (bb_nid_eq(name, "4fU5yvOkVG4")) return (uintptr_t)sos_get_module_info_for_unwind; // sceSysmoduleGetModuleInfoForUnwind
     if (bb_nid_eq(name, "hHrGoGoNf+s")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleLoadModuleInternalWithArg
     if (bb_nid_eq(name, "NWtTN10cJzE")) return (uintptr_t)sos_libc_heap_get_trace_info; // sceLibcHeapGetTraceInfo
     if (bb_nid_eq(name, "fJgP+wqifno")) return (uintptr_t)sos_discmap_block_range; // sceDiscMapRequestToBlockRangeWithoutBitmap
     if (bb_nid_eq(name, "-YTW+qXc3CQ")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelInternalMemoryGetModuleSegmentInfo
-    if (bb_nid_eq(name, "RpQJJVKTiFM")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelGetModuleInfoForUnwind
+    if (bb_nid_eq(name, "RpQJJVKTiFM")) return (uintptr_t)sos_get_module_info_for_unwind; // sceKernelGetModuleInfoForUnwind
     if (bb_nid_eq(name, "f7KBOafysXo")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelGetModuleInfoFromAddr
     if (bb_nid_eq(name, "OMDRKKAZ8I4")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseException
     if (bb_nid_eq(name, "zE-wXIZjLoM")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelDebugRaiseExceptionOnReleaseMode
