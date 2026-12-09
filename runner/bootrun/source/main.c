@@ -1593,7 +1593,7 @@ int main(int argc, char **argv)
     log_thread_start();
     report("SonS_of_Sparta_NX2 Switch 2 bootrun\n");
     setenv("BB_GAME_PROFILE", "none", 1);
-    setenv("BB_JIT_DENY", "vector", 1);
+    setenv("BB_JIT_DENY", "mem,stack,chain", 1);
     find_game_dir();
     report("Reads user-owned game at %s; PS4 imports are partially implemented.\n",
            GAME_DIR);
