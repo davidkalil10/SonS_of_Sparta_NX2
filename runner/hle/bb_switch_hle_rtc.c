@@ -158,11 +158,39 @@ static ABI int32_t rtc_rfc2822_local(char *out, const uint64_t *utc_tick) {
     return 0;
 }
 
+static ABI int32_t rtc_check_valid(const DateTime *t) {
+    if (!t) return ERR_INVALID_POINTER;
+    return validate(t);
+}
+static ABI int32_t rtc_compare_tick(const uint64_t *a, const uint64_t *b) {
+    if (!a || !b) return ERR_INVALID_POINTER;
+    return (*a < *b) ? -1 : (*a > *b) ? 1 : 0;
+}
+static ABI int32_t rtc_days_in_month_api(int32_t year, int32_t month) {
+    if (year < 1 || year > 9999) return ERR_INVALID_YEAR;
+    if (month < 1 || month > 12) return ERR_INVALID_MONTH;
+    return days_in_month(year, month);
+}
+static ABI int32_t rtc_is_leap_year(int32_t year) {
+    if (year < 1 || year > 9999) return ERR_INVALID_YEAR;
+    return leap(year) ? 1 : 0;
+}
+static ABI int32_t rtc_ok(void) { return 0; }
+
 uintptr_t bb_switch_hle_rtc_resolve(const char *name)
 {
     if (!name) return 0;
 #define RTC_EXPORT(nid, function) if (bb_nid_eq(name,nid)) return (uintptr_t)(function)
     RTC_EXPORT("zO9UL3qIINQ#H#I",rtc_current_tick);
+    RTC_EXPORT("18B2NS1y9UU#O#P",rtc_current_tick);      /* sceRtcGetCurrentTick */
+    RTC_EXPORT("8lfvnRMqwEM#O#P",rtc_current_clock);     /* sceRtcGetCurrentClock */
+    RTC_EXPORT("BtqmpTRXHgk#O#P",rtc_get_time_t);        /* sceRtcGetTime_t */
+    RTC_EXPORT("lPEBYdVX0XQ#O#P",rtc_check_valid);       /* sceRtcCheckValid */
+    RTC_EXPORT("fNaZ4DbzHAE#O#P",rtc_compare_tick);      /* sceRtcCompareTick */
+    RTC_EXPORT("3O7Ln8AqJ1o#O#P",rtc_days_in_month_api); /* sceRtcGetDaysInMonth */
+    RTC_EXPORT("Ug8pCwQvh0c#O#P",rtc_is_leap_year);      /* sceRtcIsLeapYear */
+    RTC_EXPORT("LlodCMDbk3o#O#P",rtc_ok);                /* sceRtcInit */
+    RTC_EXPORT("8SljQx6pDP8#O#P",rtc_ok);                /* sceRtcEnd */
     RTC_EXPORT("bDEVVP4bTjQ#H#I",rtc_set_time_t);
     RTC_EXPORT("8w-H19ip48I#H#I",rtc_get_tick);
     RTC_EXPORT("jMNwqYr4R-k#H#I",rtc_tick_resolution);
