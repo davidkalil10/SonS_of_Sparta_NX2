@@ -787,10 +787,12 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         comis(cpu, a.fd[0], b.fd[0]);
         return 1;
     }
-    case M(PTEST): case M(VPTEST): case M(VTESTPS): {
+    case M(PTEST): case M(VPTEST): case M(VTESTPS): case M(VTESTPD): {
         const BbVec a = vread(cpu, in, &in->op[0]), b = vread(cpu, in, &in->op[1]);
         uint64_t and_ = 0, andn = 0;
-        const uint64_t lane_mask = m == M(VTESTPS) ? UINT64_C(0x8000000080000000) : ~UINT64_C(0);
+        const uint64_t lane_mask = m == M(VTESTPS) ? UINT64_C(0x8000000080000000)
+                                 : m == M(VTESTPD) ? UINT64_C(0x8000000000000000)
+                                 : ~UINT64_C(0);
         for (int i = 0; i < width(in) / 8; ++i) {
             and_ |= a.q[i] & b.q[i] & lane_mask;
             andn |= ~a.q[i] & b.q[i] & lane_mask;
