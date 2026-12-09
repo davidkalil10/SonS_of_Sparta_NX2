@@ -15,11 +15,7 @@
 #include "a64.h"
 #include "trace.h"
 
-#include <string.h>
-#include <unistd.h>
-
 intptr_t bb_a64_wdelta;
-_Atomic int bbcpu_post_gnm_trace;
 
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__SWITCH__))
 #include <pthread.h>
@@ -3061,15 +3057,9 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
         cpu->jit_cache = calloc((size_t)1 << CACHE_BITS, sizeof(*cpu->jit_cache));
         if (!cpu->jit_cache) abort();
     }
-    static uint64_t trace_steps = 0;
-    static int trace_lines = 0;
-    const int is_main = !strcmp(bbcpu_get_thread_label(), "main");
     x86_to_jit(cpu);
     cpu->jit_link = 0;
     while (cpu->rip != stop) {
-        const int tracing = is_main &&
-            __builtin_expect(__atomic_load_n(&bbcpu_post_gnm_trace, __ATOMIC_RELAXED) != 0, 0) &&
-            trace_steps < 5000000ULL;
         if (__builtin_expect(cpu->rip == BB_GUARD_RETURN, 0)) {
             cpu->jit_link = 0;
             jit_to_x86(cpu);
@@ -3091,55 +3081,12 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
             jit_to_x86(cpu);
             if (bbcpu_return_hook) bbcpu_return_hook(cpu);
             const uint64_t function = cpu->rip;
-            if (tracing && trace_lines < 200) {
-                ++trace_lines;
-                fprintf(stderr, "TRACE_HOST #%d fn=%#llx rdi=%#llx rsi=%#llx rdx=%#llx rsp=%#llx\n",
-                        trace_lines, (unsigned long long)function,
-                        (unsigned long long)cpu->r[RDI], (unsigned long long)cpu->r[RSI],
-                        (unsigned long long)cpu->r[RDX], (unsigned long long)cpu->r[RSP]);
-                fflush(stderr);
-                (void)fsync(fileno(stderr));
-            }
             bbcpu_call_host_at_rip(cpu);
             x86_to_jit(cpu);
             *cache_entry(cpu, function) = (struct BbJitCacheEntry){function, __atomic_load_n(&host_function_stub, __ATOMIC_ACQUIRE)};
             continue;
         }
         BbBlock *block = (BbBlock *)bbcpu_block(cpu->rip);
-        if (tracing) {
-            ++trace_steps;
-            cpu->jit_link = 0;
-            jit_to_x86(cpu);
-            const uint64_t base = bb_image_base_for_reports();
-            const uint64_t off = (cpu->rip >= base) ? (cpu->rip - base) : cpu->rip;
-            const BbInsn *in0 = &block->insn[0];
-            const int in_roi = (off >= 0x1475000ULL && off < 0x1478000ULL) ||
-                               (off >= 0x3a9000ULL && off < 0x3ac000ULL) ||
-                               (off >= 0xfc3000ULL && off < 0xfc4000ULL);
-            if (trace_lines < 200 && in_roi &&
-                (in0->mnemonic == M(CALL) || in0->mnemonic == M(RET) ||
-                 in0->mnemonic == M(INT3) || in0->mnemonic == M(UD2))) {
-                ++trace_lines;
-                fprintf(stderr, "TRACE_OP #%d step=%llu off=+%#llx mnem=%s rax=%#llx rdi=%#llx rsi=%#llx rdx=%#llx rsp=%#llx\n",
-                        trace_lines, (unsigned long long)trace_steps, (unsigned long long)off,
-                        ZydisMnemonicGetString((ZydisMnemonic)in0->mnemonic),
-                        (unsigned long long)cpu->r[RAX], (unsigned long long)cpu->r[RDI],
-                        (unsigned long long)cpu->r[RSI], (unsigned long long)cpu->r[RDX],
-                        (unsigned long long)cpu->r[RSP]);
-                fflush(stderr);
-                (void)fsync(fileno(stderr));
-            } else if ((trace_steps & 0x7ffffULL) == 0 && trace_lines < 200) {
-                ++trace_lines;
-                fprintf(stderr, "TRACE_HB #%d step=%llu off=+%#llx rsp=%#llx\n",
-                        trace_lines, (unsigned long long)trace_steps,
-                        (unsigned long long)off, (unsigned long long)cpu->r[RSP]);
-                fflush(stderr);
-                (void)fsync(fileno(stderr));
-            }
-            cpu->rip = bbcpu_step(cpu, in0);
-            x86_to_jit(cpu);
-            continue;
-        }
         void *code = __atomic_load_n(&block->jit_code, __ATOMIC_ACQUIRE);
         if (!code && !block->jit_failed) code = translate_timed(block);
         if (code) {

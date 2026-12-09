@@ -324,11 +324,8 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
             !atomic_exchange_explicit(&im->seen,1,memory_order_relaxed)) {
             fprintf(stderr,"FIRST enter %s guest PC %#" PRIxPTR "\n",im->name,rip);
             fflush(stderr);
-            if (!strcmp(im->name, "sceGnmGetTheTessellationFactorRingBufferBaseAddress")) {
-                extern _Atomic int bbcpu_post_gnm_trace;
+            if (!strcmp(im->name, "sceGnmGetTheTessellationFactorRingBufferBaseAddress"))
                 atomic_store_explicit(&trace_after_gnm, 1, memory_order_relaxed);
-                atomic_store_explicit(&bbcpu_post_gnm_trace, 1, memory_order_release);
-            }
             return im;
         }
         int tr = atomic_load_explicit(&trace_after_gnm, memory_order_relaxed);
