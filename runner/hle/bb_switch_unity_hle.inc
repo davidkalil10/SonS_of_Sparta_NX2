@@ -1011,6 +1011,10 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "Xs9hdiD7sAA")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setschedparam
     if (bb_nid_eq(name, "0D4-FVvEikw")) return (uintptr_t)sos_kernel_noop_ok; // pthread_cancel
     if (bb_nid_eq(name, "lZzFeSxPl08")) return (uintptr_t)sos_kernel_noop_ok; // pthread_setcancelstate
+    if (bb_nid_eq(name, "nYBrkGDqxh8")) return (uintptr_t)sos_kernel_noop_ok; // pthread_testcancel
+    if (bb_nid_eq(name, "LapIb799SSE")) return (uintptr_t)sos_kernel_noop_ok; // scePthreadTestcancel
+    if (bb_nid_eq(name, "B5GmVDKwpn0")) return (uintptr_t)sched_yield;        // pthread_yield
+    if (bb_nid_eq(name, "6XG4B33N09g")) return (uintptr_t)sched_yield;        // sched_yield
     if (bb_nid_eq(name, "+U1R4WtXvoc")) return (uintptr_t)sos_kernel_noop_ok; // pthread_detach
     if (bb_nid_eq(name, "CBNtXOoef-E")) return (uintptr_t)sos_sched_prio_max;
     if (bb_nid_eq(name, "m0iS6jNsXds")) return (uintptr_t)sos_sched_prio_min;
