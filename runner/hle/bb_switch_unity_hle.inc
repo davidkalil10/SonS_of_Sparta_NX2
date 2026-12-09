@@ -1074,6 +1074,16 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "vDLMoJLde8I")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetTiltCorrectionState
     if (bb_nid_eq(name, "r44mAxdSG+U")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetAngularVelocityDeadbandState
     if (bb_nid_eq(name, "rIZnR6eSpvk")) return (uintptr_t)sos_kernel_noop_ok; // scePadResetOrientation
+    if (bb_nid_eq(name, "RR4novUEENY")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetLightBar
+    if (bb_nid_eq(name, "DscD1i9HX1w")) return (uintptr_t)sos_kernel_noop_ok; // scePadResetLightBar
+    if (bb_nid_eq(name, "dhQXEvmrVNQ")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetLightBarBaseBrightness
+    if (bb_nid_eq(name, "W2G-yoyMF5U")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetVibrationMode
+    if (bb_nid_eq(name, "clVvL4ZDntw")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetMotionSensorState
+    if (bb_nid_eq(name, "flYYxek1wy8")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetProcessFocus
+    if (bb_nid_eq(name, "DmBx8K+jDWw")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetProcessPrivilege
+    if (bb_nid_eq(name, "o-6Y99a8dKU")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetLoginUserNumber
+    if (bb_nid_eq(name, "AcslpN1jHR8")) return (uintptr_t)sos_kernel_noop_ok; // scePadDeviceClassGetExtendedInformation
+    if (bb_nid_eq(name, "IHPqcbc0zCA")) return (uintptr_t)sos_kernel_noop_ok; // scePadDeviceClassParseData
     if (bb_nid_eq(name, "lDqxaY1UbEo")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogInitialize
     if (bb_nid_eq(name, "6fIC3XKt2k0")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogUpdateStatus
     if (bb_nid_eq(name, "b06Hh0DPEaE")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogOpen
