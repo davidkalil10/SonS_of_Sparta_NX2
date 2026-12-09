@@ -992,9 +992,10 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         return 1;
     }
     case M(PMOVZXBW): case M(VPMOVZXBW): case M(PMOVZXBD): case M(VPMOVZXBD): case M(PMOVZXWD):
-    case M(VPMOVZXWD): case M(PMOVZXDQ): case M(VPMOVZXDQ): case M(PMOVSXBW): case M(VPMOVSXBW):
-    case M(PMOVSXWD): case M(VPMOVSXWD): case M(PMOVSXDQ): case M(VPMOVSXDQ): case M(PMOVSXBD):
-    case M(VPMOVSXBD): {
+    case M(VPMOVZXWD): case M(PMOVZXDQ): case M(VPMOVZXDQ): case M(PMOVZXBQ): case M(VPMOVZXBQ):
+    case M(PMOVZXWQ): case M(VPMOVZXWQ): case M(PMOVSXBW): case M(VPMOVSXBW): case M(PMOVSXWD):
+    case M(VPMOVSXWD): case M(PMOVSXDQ): case M(VPMOVSXDQ): case M(PMOVSXBD): case M(VPMOVSXBD):
+    case M(PMOVSXBQ): case M(VPMOVSXBQ): case M(PMOVSXWQ): case M(VPMOVSXWQ): {
         const BbVec s = vread(cpu, in, &in->op[1]);
         BbVec r;
         memset(&r, 0, sizeof(r));
@@ -1002,10 +1003,14 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         switch (m) {
         case M(PMOVZXBW): case M(VPMOVZXBW): for (int i = 0; i < w / 2; ++i) r.w[i] = s.b[i]; break;
         case M(PMOVZXBD): case M(VPMOVZXBD): for (int i = 0; i < w / 4; ++i) r.d[i] = s.b[i]; break;
+        case M(PMOVZXBQ): case M(VPMOVZXBQ): for (int i = 0; i < w / 8; ++i) r.q[i] = s.b[i]; break;
         case M(PMOVZXWD): case M(VPMOVZXWD): for (int i = 0; i < w / 4; ++i) r.d[i] = s.w[i]; break;
+        case M(PMOVZXWQ): case M(VPMOVZXWQ): for (int i = 0; i < w / 8; ++i) r.q[i] = s.w[i]; break;
         case M(PMOVZXDQ): case M(VPMOVZXDQ): for (int i = 0; i < w / 8; ++i) r.q[i] = s.d[i]; break;
         case M(PMOVSXBW): case M(VPMOVSXBW): for (int i = 0; i < w / 2; ++i) r.sw[i] = s.sb[i]; break;
+        case M(PMOVSXBQ): case M(VPMOVSXBQ): for (int i = 0; i < w / 8; ++i) r.sq[i] = s.sb[i]; break;
         case M(PMOVSXWD): case M(VPMOVSXWD): for (int i = 0; i < w / 4; ++i) r.sd[i] = s.sw[i]; break;
+        case M(PMOVSXWQ): case M(VPMOVSXWQ): for (int i = 0; i < w / 8; ++i) r.sq[i] = s.sw[i]; break;
         case M(PMOVSXDQ): case M(VPMOVSXDQ): for (int i = 0; i < w / 8; ++i) r.sq[i] = s.sd[i]; break;
         default: for (int i = 0; i < w / 4; ++i) r.sd[i] = s.sb[i]; break;
         }
