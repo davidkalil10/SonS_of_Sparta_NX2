@@ -349,10 +349,6 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
                     }
                     fprintf(stderr, "\n");
                 }
-                if (n == 5) {
-                    extern _Atomic int bbcpu_post_gnm_trace;
-                    atomic_store_explicit(&bbcpu_post_gnm_trace, 1, memory_order_release);
-                }
                 fflush(stderr);
             }
         }

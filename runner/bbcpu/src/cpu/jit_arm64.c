@@ -15,11 +15,7 @@
 #include "a64.h"
 #include "trace.h"
 
-#include <string.h>
-#include <unistd.h>
-
 intptr_t bb_a64_wdelta;
-_Atomic int bbcpu_post_gnm_trace;
 
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__SWITCH__))
 #include <pthread.h>
@@ -2430,7 +2426,7 @@ static int translate_insn(Tx *t, const BbInsn *in, int flags_live, int *handled)
             exit_to(t, target);
             uint32_t *fall = a64_here(a);
             if (acc >= 0) a64_patch_bcond(skip, fall);
-            else *skip = (*skip & 0xfff8001fu) | ((uint32_t)(fall - skip) & 0x3fff) << 5;
+            else *a64_w(skip) = (*a64_w(skip) & 0xfff8001fu) | ((uint32_t)(fall - skip) & 0x3fff) << 5;
             exit_to(t, next);
             return 1;
         }
@@ -3061,10 +3057,6 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
         cpu->jit_cache = calloc((size_t)1 << CACHE_BITS, sizeof(*cpu->jit_cache));
         if (!cpu->jit_cache) abort();
     }
-    static uint64_t seen_rips[4096];
-    static uint64_t blk_count = 0;
-    static int new_lines = 0;
-    const int is_main = !strcmp(bbcpu_get_thread_label(), "main");
     x86_to_jit(cpu);
     cpu->jit_link = 0;
     while (cpu->rip != stop) {
@@ -3095,26 +3087,6 @@ int bbcpu_jit_run(BbCpu *cpu, uint64_t stop) {
             continue;
         }
         BbBlock *block = (BbBlock *)bbcpu_block(cpu->rip);
-        if (is_main && __builtin_expect(__atomic_load_n(&bbcpu_post_gnm_trace, __ATOMIC_RELAXED) != 0, 0)) {
-            ++blk_count;
-            uint32_t h = (uint32_t)((cpu->rip * 2654435761ULL) >> 20) & 4095u;
-            int found = 0;
-            for (int k = 0; k < 16; ++k) {
-                uint32_t s = (h + (uint32_t)k) & 4095u;
-                if (seen_rips[s] == cpu->rip) { found = 1; break; }
-                if (seen_rips[s] == 0) { seen_rips[s] = cpu->rip; break; }
-            }
-            if (!found && new_lines < 2500) {
-                ++new_lines;
-                const uint64_t base = bb_image_base_for_reports();
-                const uint64_t off = (cpu->rip >= base) ? (cpu->rip - base) : cpu->rip;
-                fprintf(stderr, "JIT_NEW #%d blk=%llu off=+%#llx n=%u m0=%s\n",
-                        new_lines, (unsigned long long)blk_count, (unsigned long long)off,
-                        (unsigned)block->count,
-                        block->count ? ZydisMnemonicGetString((ZydisMnemonic)block->insn[0].mnemonic) : "?");
-                fflush(stderr);
-            }
-        }
         void *code = __atomic_load_n(&block->jit_code, __ATOMIC_ACQUIRE);
         if (!code && !block->jit_failed) code = translate_timed(block);
         if (code) {
