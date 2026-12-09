@@ -1230,6 +1230,61 @@ static int32_t sos_npwebapi_return_id(void) { return 1; }
 static int32_t sos_npwebapi_offline(void) { return (int32_t)0x80552910; } // SIGNED_IN_USER_NOT_FOUND
 static int32_t sos_npwebapi_err(void) { return -1; }
 
+// ---- Optional PS4 Peripheral stubs (Move, Remoteplay, Camera, IME Keyboard, AudioIn/3D, HMD/VR, SocialScreen, WebBrowser) ----
+static int sos_move_inited = 0;
+static int32_t sos_move_init(void)
+{
+    if (sos_move_inited) return (int32_t)0x80ee0002; // ORBIS_MOVE_ERROR_ALREADY_INIT
+    sos_move_inited = 1;
+    return 0;
+}
+static int32_t sos_move_term(void)
+{
+    if (!sos_move_inited) return (int32_t)0x80ee0001; // ORBIS_MOVE_ERROR_NOT_INIT
+    sos_move_inited = 0;
+    return 0;
+}
+static int32_t sos_move_open(int32_t user_id, int32_t type, int32_t index)
+{
+    (void)user_id; (void)type; (void)index;
+    if (!sos_move_inited) return (int32_t)0x80ee0001; // ORBIS_MOVE_ERROR_NOT_INIT
+    static int32_t handle = 0x30b0000;
+    handle += 0x100;
+    return handle;
+}
+static int32_t sos_move_no_controller(void)
+{
+    if (!sos_move_inited) return (int32_t)0x80ee0001;
+    return 1; // ORBIS_MOVE_ERROR_NO_CONTROLLER_CONNECTED
+}
+
+static int32_t sos_remoteplay_get_conn_status(int32_t user_id, uint32_t *status)
+{
+    (void)user_id;
+    if (status) {
+        *status = 0; // NOT_CONNECTED
+        note_write(status, sizeof(*status));
+    }
+    return 0;
+}
+
+static int32_t sos_camera_not_attached(void) { return (int32_t)0x802e0006; }
+static int32_t sos_ime_kb_get_info(void *info)
+{
+    if (info) { memset(info, 0, 128); note_write(info, 128); }
+    return 0;
+}
+static int32_t sos_ime_kb_get_res_id(int32_t user_id, void *arr)
+{
+    (void)user_id;
+    if (arr) { memset(arr, 0, 24); note_write(arr, 24); }
+    return 0;
+}
+static int32_t sos_audioin_open_err(void) { return (int32_t)0x80260103; } // PORT_FULL / unavailable
+static int32_t sos_audioin_silent(void) { return 1; }
+static int32_t sos_hmd_no_device(void) { return (int32_t)0x80c60004; } // NOT_FOUND / unavailable
+static int32_t sos_dialog_status_none(void) { return 0; } // NONE
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -1415,5 +1470,108 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "CQtPRSF6Ds8")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiReadData
     if (bb_nid_eq(name, "VwJ5L0Higg0")) return (uintptr_t)sos_npwebapi_err;             // sceNpWebApiGetHttpResponseHeaderValue
     if (bb_nid_eq(name, "743ZzEBzlV8")) return (uintptr_t)sos_npwebapi_err;             // sceNpWebApiGetHttpResponseHeaderValueLength
+    // libSceMove (no PS Move connected)
+    if (bb_nid_eq(name, "j1ITE-EoJmE")) return (uintptr_t)sos_move_init;                // sceMoveInit
+    if (bb_nid_eq(name, "tsZi60H4ypY")) return (uintptr_t)sos_move_term;                // sceMoveTerm
+    if (bb_nid_eq(name, "HzC60MfjJxU")) return (uintptr_t)sos_move_open;                // sceMoveOpen
+    if (bb_nid_eq(name, "GWXTyxs4QbE")) return (uintptr_t)sos_move_no_controller;       // sceMoveGetDeviceInfo
+    if (bb_nid_eq(name, "f2bcpK6kJfg")) return (uintptr_t)sos_move_no_controller;       // sceMoveReadStateRecent
+    if (bb_nid_eq(name, "T8KYHPs1JE8")) return (uintptr_t)sos_move_no_controller;       // sceMoveSetLightSphere
+    if (bb_nid_eq(name, "IFQwtT2CeY0")) return (uintptr_t)sos_move_no_controller;       // sceMoveSetVibration
+    // libSceRemoteplay
+    if (bb_nid_eq(name, "k1SwgkMSOM8")) return (uintptr_t)sos_kernel_noop_ok;           // sceRemoteplayInitialize
+    if (bb_nid_eq(name, "g3PNjYKWqnQ")) return (uintptr_t)sos_remoteplay_get_conn_status; // sceRemoteplayGetConnectionStatus
+    if (bb_nid_eq(name, "xQeIryTX7dY")) return (uintptr_t)sos_kernel_noop_ok;           // sceRemoteplayApprove
+    if (bb_nid_eq(name, "mrNh78tBpmg")) return (uintptr_t)sos_kernel_noop_ok;           // sceRemoteplayProhibit
+    if (bb_nid_eq(name, "7QLrixwVHcU")) return (uintptr_t)sos_kernel_noop_ok;           // sceRemoteplayProhibitStreaming
+    // libSceCamera (not attached)
+    if (bb_nid_eq(name, "p6n3Npi3YY4")) return (uintptr_t)sos_kernel_noop_ok;           // sceCameraIsAttached -> 0
+    if (bb_nid_eq(name, "BHn83xrF92E")) return (uintptr_t)sos_camera_not_attached;      // sceCameraOpen
+    if (bb_nid_eq(name, "OMS9LlcrvBo")) return (uintptr_t)sos_kernel_noop_ok;           // sceCameraClose
+    if (bb_nid_eq(name, "mxgMmR+1Kr0")) return (uintptr_t)sos_camera_not_attached;      // sceCameraGetFrameData
+    if (bb_nid_eq(name, "U3BVwQl2R5Q")) return (uintptr_t)sos_kernel_noop_ok;           // sceCameraIsValidFrameData -> 0
+    if (bb_nid_eq(name, "VQ+5kAqsE2Q")) return (uintptr_t)sos_camera_not_attached;      // sceCameraSetConfig
+    if (bb_nid_eq(name, "wpeyFwJ+UEI")) return (uintptr_t)sos_camera_not_attached;      // sceCameraSetVideoSync
+    if (bb_nid_eq(name, "9EpRYMy7rHU")) return (uintptr_t)sos_camera_not_attached;      // sceCameraStart
+    // libSceIme (physical keyboard stubs)
+    if (bb_nid_eq(name, "eaFXjfJv3xs")) return (uintptr_t)sos_kernel_noop_ok;           // sceImeKeyboardOpen
+    if (bb_nid_eq(name, "PMVehSlfZ94")) return (uintptr_t)sos_kernel_noop_ok;           // sceImeKeyboardClose
+    if (bb_nid_eq(name, "VkqLPArfFdc")) return (uintptr_t)sos_ime_kb_get_info;          // sceImeKeyboardGetInfo
+    if (bb_nid_eq(name, "dKadqZFgKKQ")) return (uintptr_t)sos_ime_kb_get_res_id;        // sceImeKeyboardGetResourceId
+    if (bb_nid_eq(name, "-4GCfYdNF1s")) return (uintptr_t)sos_kernel_noop_ok;           // sceImeUpdate
+    // libSceAudioIn & libSceAudio3d
+    if (bb_nid_eq(name, "5NE8Sjc7VC8")) return (uintptr_t)sos_audioin_open_err;         // sceAudioInOpen
+    if (bb_nid_eq(name, "Jh6WbHhnI68")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudioInClose
+    if (bb_nid_eq(name, "LozEOU8+anM")) return (uintptr_t)sos_audioin_open_err;         // sceAudioInInput
+    if (bb_nid_eq(name, "BohEAQ7DlUE")) return (uintptr_t)sos_audioin_silent;           // sceAudioInGetSilentState
+    if (bb_nid_eq(name, "UmCvjSmuZIw")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dInitialize
+    if (bb_nid_eq(name, "WW1TS2iz5yc")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dTerminate
+    if (bb_nid_eq(name, "XeDDK0xJWQA")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortOpen
+    if (bb_nid_eq(name, "OyVqOeVNtSk")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortClose
+    if (bb_nid_eq(name, "ZOGrxWLgQzE")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortFlush
+    if (bb_nid_eq(name, "jO2tec4dJ2M")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dObjectReserve
+    if (bb_nid_eq(name, "4uyHN9q4ZeU")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dObjectSetAttributes
+    // libSceSocialScreen / SocialScreenDialog / WebBrowserDialog
+    if (bb_nid_eq(name, "pI7oFSPP65A")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenInitialize
+    if (bb_nid_eq(name, "OVNpYTRqN74")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenTerminate
+    if (bb_nid_eq(name, "vtZIn9HtYbs")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "IEzqdjIueps")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "VMM7wQBZoBk")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "SvdXHHt2LLE")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "6Me4hYsy3Kc")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "PEe0R7gBHbc")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogInitialize
+    if (bb_nid_eq(name, "A4KPdcTIVuc")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogTerminate
+    if (bb_nid_eq(name, "eL54zY-B+-Y")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogOpen
+    if (bb_nid_eq(name, "4ej3RtYH320")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogClose
+    if (bb_nid_eq(name, "WjHT5TmV0TQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogGetResult
+    if (bb_nid_eq(name, "BEhMn+TyoGA")) return (uintptr_t)sos_dialog_status_none;       // sceSocialScreenDialogUpdateStatus
+    if (bb_nid_eq(name, "jqb7HntFQFc")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogInitialize
+    if (bb_nid_eq(name, "ocHtyBwHfys")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogTerminate
+    if (bb_nid_eq(name, "FraP7debcdg")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogOpen
+    if (bb_nid_eq(name, "h1dR-t5ISgg")) return (uintptr_t)sos_dialog_status_none;       // sceWebBrowserDialogUpdateStatus
+    // libSceHmd / HmdSetupDialog / VrTracker (no PSVR attached)
+    if (bb_nid_eq(name, "s-J66ar9g50")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdInitialize315
+    if (bb_nid_eq(name, "z-RMILqP6tE")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdTerminate
+    if (bb_nid_eq(name, "d2g5Ij7EUzo")) return (uintptr_t)sos_hmd_no_device;            // sceHmdOpen
+    if (bb_nid_eq(name, "6biw1XHTSqQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdClose
+    if (bb_nid_eq(name, "thDt9upZlp8")) return (uintptr_t)sos_hmd_no_device;            // sceHmdGetDeviceInformation
+    if (bb_nid_eq(name, "1pxQfif1rkE")) return (uintptr_t)sos_hmd_no_device;            // sceHmdGetDeviceInformationByHandle
+    if (bb_nid_eq(name, "NPQwYFqi0bs")) return (uintptr_t)sos_hmd_no_device;            // sceHmdGetFieldOfView
+    if (bb_nid_eq(name, "mdyFbaJj66M")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "ZrV5YIqD09I")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "OuygGEWkins")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "TkcANcGM0s8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "z0KtN1vqF2E")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "IWybWbR-xvA")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "kLUAkN6a1e8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "E+dPfjeQLHI")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "LjdLRysHU6Y")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "knyIhlkpLgE")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "7as0CjXW1B8")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "q3e8+nEguyE")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "8gH1aLgty5I")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "vzMEkwBQciM")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "iGNNpDDjcwo")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "NB1Y2kA2jCY")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdSetupDialogInitialize
+    if (bb_nid_eq(name, "+z4OJmFreZc")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdSetupDialogTerminate
+    if (bb_nid_eq(name, "NNgiV4T+akU")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdSetupDialogOpen
+    if (bb_nid_eq(name, "nmHzU4Gh0xs")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdSetupDialogClose
+    if (bb_nid_eq(name, "6lVRHMV5LY0")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdSetupDialogGetResult
+    if (bb_nid_eq(name, "Ud7j3+RDIBg")) return (uintptr_t)sos_dialog_status_none;       // sceHmdSetupDialogUpdateStatus
+    if (bb_nid_eq(name, "QkRl7pART9M")) return (uintptr_t)sos_kernel_noop_ok;           // sceVrTrackerInit
+    if (bb_nid_eq(name, "IBv4P3q1pQ0")) return (uintptr_t)sos_kernel_noop_ok;           // sceVrTrackerTerm
+    if (bb_nid_eq(name, "sIh8GwcevaQ")) return (uintptr_t)sos_hmd_no_device;            // sceVrTrackerRegisterDevice
+    if (bb_nid_eq(name, "Q8skQqEwn5c")) return (uintptr_t)sos_kernel_noop_ok;           // sceVrTrackerUnregisterDevice
+    if (bb_nid_eq(name, "5IFOAYv-62g")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "zvyKP0Z3UvU")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "76OBvrrQXUc")) return (uintptr_t)sos_hmd_no_device;
+    if (bb_nid_eq(name, "XoeWzXlrnMw")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "TVegDMLaBB8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "gkGuO9dd57M")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "VItTwN8DmS8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "K7yhYrsIBPc")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "EUCaQtXXYNI")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "E0P0sN-wy+4")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "9fvHMUbsom4")) return (uintptr_t)sos_kernel_noop_ok;
     return 0;
 }
