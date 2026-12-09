@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <time.h>
 #include "bb_switch_cpu.h"
+#include "../sync/bb_futex.h"
 
 static pthread_mutex_t sos_once_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sos_once_cond = PTHREAD_COND_INITIALIZER;
@@ -803,6 +804,92 @@ static int sos_kernel_stop_unload_module(int handle, size_t args,
     return 0;
 }
 
+// FreeBSD / PS4 _umtx_op(obj, op, val, uaddr, uaddr2) backed by Horizon address arbiter.
+typedef struct {
+    struct timespec _timeout;
+    uint32_t _flags;
+    uint32_t _clockid;
+} SosUmtxTime;
+
+static int64_t sos_umtx_timeout_ns(void *uaddr, void *uaddr2)
+{
+    if (!uaddr2) return -1;
+    struct timespec ts;
+    int is_abs = 0;
+    uint32_t clockid = 0;
+    if ((uintptr_t)uaddr == sizeof(SosUmtxTime)) {
+        const SosUmtxTime *ut = (const SosUmtxTime *)uaddr2;
+        ts = ut->_timeout;
+        is_abs = (ut->_flags & 1u) != 0; // UMTX_ABSTIME
+        clockid = ut->_clockid;
+    } else {
+        ts = *(const struct timespec *)uaddr2;
+    }
+    if (is_abs) {
+        struct timespec now;
+        clock_gettime((clockid == 4 || clockid == 1) ? CLOCK_MONOTONIC : CLOCK_REALTIME, &now);
+        int64_t sec = (int64_t)ts.tv_sec - (int64_t)now.tv_sec;
+        int64_t nsec = (int64_t)ts.tv_nsec - (int64_t)now.tv_nsec;
+        int64_t diff = sec * 1000000000LL + nsec;
+        return diff > 0 ? diff : 0;
+    }
+    if (ts.tv_sec < 0 || (ts.tv_sec == 0 && ts.tv_nsec <= 0)) return 0;
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+}
+
+static int32_t sos_umtx_op(void *obj, int32_t op, uint64_t val, void *uaddr, void *uaddr2)
+{
+    if (!obj) { errno = EFAULT; return -1; }
+    switch (op) {
+    case 2:  // UMTX_OP_WAIT (64-bit)
+    case 11: // UMTX_OP_WAIT_UINT
+    case 15: // UMTX_OP_WAIT_UINT_PRIVATE
+    {
+        if (op == 2 && __atomic_load_n((uint64_t *)obj, __ATOMIC_ACQUIRE) != val) return 0;
+        if (op != 2 && __atomic_load_n((uint32_t *)obj, __ATOMIC_ACQUIRE) != (uint32_t)val) return 0;
+        const int64_t timeout_ns = sos_umtx_timeout_ns(uaddr, uaddr2);
+        if (timeout_ns == 0) { errno = ETIMEDOUT; return -1; }
+#ifdef __SWITCH__
+        uint32_t rc = svcWaitForAddress(obj, 2 /* WaitIfEqual */, (int64_t)(int32_t)(uint32_t)val, timeout_ns);
+        if (rc == 0xea01u) { errno = ETIMEDOUT; return -1; }
+#else
+        bb_futex_wait((BbFutexWord *)obj, (uint32_t)val, timeout_ns);
+#endif
+        return 0;
+    }
+    case 3:  // UMTX_OP_WAKE
+    case 16: // UMTX_OP_WAKE_PRIVATE
+    {
+        int32_t count = (val == 0 || val >= (uint64_t)INT32_MAX) ? -1 : (int32_t)val;
+        bb_futex_wake((BbFutexWord *)obj, count);
+        return 0;
+    }
+    case 19: // UMTX_OP_SEM_WAIT
+    case 23: // UMTX_OP_SEM2_WAIT
+    {
+        uint32_t cur = __atomic_load_n((uint32_t *)obj, __ATOMIC_ACQUIRE);
+        if ((cur & 0x7fffffffu) != 0) return 0;
+        const int64_t timeout_ns = sos_umtx_timeout_ns(uaddr, uaddr2);
+        if (timeout_ns == 0) { errno = ETIMEDOUT; return -1; }
+#ifdef __SWITCH__
+        uint32_t rc = svcWaitForAddress(obj, 2, (int64_t)(int32_t)cur, timeout_ns);
+        if (rc == 0xea01u) { errno = ETIMEDOUT; return -1; }
+#else
+        bb_futex_wait((BbFutexWord *)obj, cur, timeout_ns);
+#endif
+        return 0;
+    }
+    case 20: // UMTX_OP_SEM_WAKE
+    case 24: // UMTX_OP_SEM2_WAKE
+    {
+        bb_futex_wake((BbFutexWord *)obj, 1);
+        return 0;
+    }
+    default:
+        return 0;
+    }
+}
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -937,7 +1024,8 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "ih4CD9-gghM")) return (uintptr_t)sos_kernel_noop_ok; // ftruncate
     if (bb_nid_eq(name, "14bOACANTBo")) return (uintptr_t)sos_pthread_once;   // scePthreadOnce
     if (bb_nid_eq(name, "mpxAdqW7dKY")) return (uintptr_t)sos_kernel_noop_ok; // libkernel_cpumode_platform
-    // Dynamic module loading
+    // Dynamic module loading & futex
+    if (bb_nid_eq(name, "04AjkP0jO9U")) return (uintptr_t)sos_umtx_op;                  // _umtx_op
     if (bb_nid_eq(name, "wzvqT4UqKX8")) return (uintptr_t)sos_kernel_load_start_module; // sceKernelLoadStartModule
     if (bb_nid_eq(name, "LwG8g3niqwA")) return (uintptr_t)sos_kernel_dlsym;             // sceKernelDlsym
     if (bb_nid_eq(name, "QKd0qM58Qes")) return (uintptr_t)sos_kernel_stop_unload_module; // sceKernelStopUnloadModule
