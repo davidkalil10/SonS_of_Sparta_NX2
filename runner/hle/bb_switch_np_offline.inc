@@ -156,3 +156,41 @@ static int32_t netctl_check_callback(void)
     // transitions to deliver to the registered NetCtl listeners.
     return 0;
 }
+
+static int32_t netctl_init(void) { return 0; }
+static int32_t netctl_term(void) { return 0; }
+
+static int32_t netctl_get_info(int32_t code, void *info)
+{
+    (void)code;
+    if (!info) return (int32_t)0x80412107;
+    return (int32_t)0x8041210a; // SCE_NET_CTL_ERROR_NOT_CONNECTED
+}
+
+static int32_t np_get_account_id_a(int32_t user, uint64_t *account_id)
+{
+    if (user == -1 || !guest_readable((uintptr_t)account_id, sizeof(uint64_t)))
+        return (int32_t)0x80550003; // ORBIS_NP_ERROR_INVALID_ARGUMENT
+    const uint64_t zero = 0;
+    memcpy(account_id, &zero, sizeof(zero));
+    note_write(account_id, sizeof(zero));
+    return (int32_t)0x80550006; // ORBIS_NP_ERROR_SIGNED_OUT
+}
+
+static int32_t np_get_np_id(int32_t user, void *np_id)
+{
+    if (user == -1 || !guest_readable((uintptr_t)np_id, 36))
+        return (int32_t)0x80550003;
+    memset(np_id, 0, 36);
+    note_write(np_id, 36);
+    return (int32_t)0x80550006; // ORBIS_NP_ERROR_SIGNED_OUT
+}
+
+static int32_t np_get_online_id(int32_t user, void *online_id)
+{
+    if (user == -1 || !guest_readable((uintptr_t)online_id, 20))
+        return (int32_t)0x80550003;
+    memset(online_id, 0, 20);
+    note_write(online_id, 20);
+    return (int32_t)0x80550006; // ORBIS_NP_ERROR_SIGNED_OUT
+}

@@ -3,6 +3,7 @@
 // required for Unity 2022 LTS (God of War: Sons of Sparta — CUSA57767).
 
 #include <pthread.h>
+#include <sys/stat.h>
 #include <time.h>
 #include "bb_switch_cpu.h"
 #include "../sync/bb_futex.h"
@@ -965,6 +966,270 @@ static int32_t sos_umtx_op(void *obj, int32_t op, uint64_t val, void *uaddr, voi
     }
 }
 
+// ---- PS4 SaveDataMemory2 (file-backed persistent memory slots for Unity PlayerPrefs / saves) ----
+enum { SOS_SAVEMEM_SLOTS = 8, SOS_SAVEMEM_MAX_BYTES = 16 * 1024 * 1024 };
+
+typedef struct {
+    void *buf;
+    size_t bufSize;
+    int64_t offset;
+    uint8_t reserved[40];
+} SosSaveMemData;
+_Static_assert(sizeof(SosSaveMemData) == 64, "OrbisSaveDataMemoryData");
+
+typedef struct {
+    uint32_t option;
+    int32_t userId;
+    size_t memorySize;
+    size_t iconMemorySize;
+    const void *initParam;
+    const void *initIcon;
+    uint32_t slotId;
+    uint8_t reserved[20];
+} SosSaveMemSetup2;
+_Static_assert(sizeof(SosSaveMemSetup2) == 64, "OrbisSaveDataMemorySetup2");
+
+typedef struct {
+    size_t existedMemorySize;
+    uint8_t reserved[16];
+} SosSaveMemSetupResult;
+_Static_assert(sizeof(SosSaveMemSetupResult) == 24, "OrbisSaveDataMemorySetupResult");
+
+typedef struct {
+    int32_t userId;
+    uint32_t pad;
+    SosSaveMemData *data;
+    void *param;
+    void *icon;
+    uint32_t slotId;
+    uint8_t reserved[28];
+} SosSaveMemGet2;
+_Static_assert(sizeof(SosSaveMemGet2) == 64, "OrbisSaveDataMemoryGet2");
+
+typedef struct {
+    int32_t userId;
+    uint32_t pad;
+    const SosSaveMemData *data;
+    const void *param;
+    const void *icon;
+    uint32_t dataNum;
+    uint32_t slotId;
+    uint8_t reserved[32];
+} SosSaveMemSet2;
+_Static_assert(sizeof(SosSaveMemSet2) == 72, "OrbisSaveDataMemorySet2");
+
+typedef struct {
+    int32_t userId;
+    uint32_t slotId;
+    uint32_t option;
+    uint8_t reserved[28];
+} SosSaveMemSync;
+_Static_assert(sizeof(SosSaveMemSync) == 40, "OrbisSaveDataMemorySync");
+
+typedef struct {
+    uint8_t *data;
+    size_t size;
+    uint8_t param[1032];
+    int has_param;
+} SosSaveMemSlot;
+
+static SosSaveMemSlot sos_savemem_slots[SOS_SAVEMEM_SLOTS];
+static pthread_mutex_t sos_savemem_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void sos_savemem_path(uint32_t slot, char *out, size_t cap)
+{
+#ifdef __SWITCH__
+    mkdir("/switch/sons-of-sparta-nx2", 0777);
+    mkdir("/switch/sons-of-sparta-nx2/save", 0777);
+    snprintf(out, cap, "/switch/sons-of-sparta-nx2/save/mem_slot%u.bin", slot);
+#else
+    snprintf(out, cap, "mem_slot%u.bin", slot);
+#endif
+}
+
+static void sos_savemem_flush_locked(uint32_t slot)
+{
+    if (slot >= SOS_SAVEMEM_SLOTS || !sos_savemem_slots[slot].data) return;
+    char path[256];
+    sos_savemem_path(slot, path, sizeof(path));
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fwrite(sos_savemem_slots[slot].data, 1, sos_savemem_slots[slot].size, f);
+        fclose(f);
+    }
+}
+
+static int32_t sos_savedata_init3(const void *param)
+{
+    (void)param;
+    return 0;
+}
+
+static int32_t sos_savedata_setup_mem2(const SosSaveMemSetup2 *setup, SosSaveMemSetupResult *result)
+{
+    if (!setup) return (int32_t)0x809f0004; // SCE_SAVE_DATA_ERROR_PARAMETER
+    uint32_t slot = setup->slotId;
+    if (slot >= SOS_SAVEMEM_SLOTS) slot = 0;
+    if (setup->memorySize > SOS_SAVEMEM_MAX_BYTES) return (int32_t)0x809f0004;
+
+    pthread_mutex_lock(&sos_savemem_lock);
+    SosSaveMemSlot *s = &sos_savemem_slots[slot];
+    size_t existed = 0;
+    if (setup->memorySize == 0) {
+        free(s->data);
+        s->data = NULL;
+        s->size = 0;
+    } else {
+        uint8_t *buf = (uint8_t *)calloc(1, setup->memorySize);
+        if (!buf) {
+            pthread_mutex_unlock(&sos_savemem_lock);
+            return (int32_t)0x809f0001;
+        }
+        char path[256];
+        sos_savemem_path(slot, path, sizeof(path));
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long fsz = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (fsz > 0) {
+                existed = (size_t)fsz;
+                size_t to_read = existed < setup->memorySize ? existed : setup->memorySize;
+                if (fread(buf, 1, to_read, f) != to_read) { /* keep partial */ }
+            }
+            fclose(f);
+        }
+        free(s->data);
+        s->data = buf;
+        s->size = setup->memorySize;
+        if (setup->initParam) {
+            memcpy(s->param, setup->initParam, sizeof(s->param));
+            s->has_param = 1;
+        }
+        if (existed == 0) sos_savemem_flush_locked(slot);
+    }
+    pthread_mutex_unlock(&sos_savemem_lock);
+
+    if (result) {
+        memset(result, 0, sizeof(*result));
+        result->existedMemorySize = existed;
+        note_write(result, sizeof(*result));
+    }
+    fprintf(stderr, "HLE: SaveDataMemory2 setup slot=%u size=%zu existed=%zu\n",
+            slot, setup->memorySize, existed);
+    return 0;
+}
+
+static int32_t sos_savedata_get_mem2(const SosSaveMemGet2 *get)
+{
+    if (!get) return (int32_t)0x809f0004;
+    uint32_t slot = get->slotId;
+    if (slot >= SOS_SAVEMEM_SLOTS) slot = 0;
+    pthread_mutex_lock(&sos_savemem_lock);
+    SosSaveMemSlot *s = &sos_savemem_slots[slot];
+    if (!s->data) {
+        pthread_mutex_unlock(&sos_savemem_lock);
+        return (int32_t)0x809f0008; // NOT_FOUND
+    }
+    if (get->data && get->data->buf && get->data->bufSize > 0) {
+        int64_t off = get->data->offset;
+        size_t len = get->data->bufSize;
+        if (off < 0) {
+            pthread_mutex_unlock(&sos_savemem_lock);
+            return (int32_t)0x809f0004;
+        }
+        memset(get->data->buf, 0, len);
+        if ((size_t)off < s->size) {
+            size_t avail = s->size - (size_t)off;
+            size_t copy = len < avail ? len : avail;
+            memcpy(get->data->buf, s->data + off, copy);
+        }
+        note_write(get->data->buf, len);
+    }
+    if (get->param && s->has_param) {
+        memcpy(get->param, s->param, sizeof(s->param));
+        note_write(get->param, sizeof(s->param));
+    }
+    pthread_mutex_unlock(&sos_savemem_lock);
+    return 0;
+}
+
+static int32_t sos_savedata_set_mem2(const SosSaveMemSet2 *set)
+{
+    if (!set) return (int32_t)0x809f0004;
+    uint32_t slot = set->slotId;
+    if (slot >= SOS_SAVEMEM_SLOTS) slot = 0;
+    pthread_mutex_lock(&sos_savemem_lock);
+    SosSaveMemSlot *s = &sos_savemem_slots[slot];
+    if (!s->data) {
+        pthread_mutex_unlock(&sos_savemem_lock);
+        return (int32_t)0x809f0008;
+    }
+    if (set->data && set->dataNum > 0) {
+        for (uint32_t i = 0; i < set->dataNum; ++i) {
+            const SosSaveMemData *d = &set->data[i];
+            if (!d->buf || d->bufSize == 0) continue;
+            if (d->offset < 0 || (size_t)d->offset >= s->size) continue;
+            size_t avail = s->size - (size_t)d->offset;
+            size_t copy = d->bufSize < avail ? d->bufSize : avail;
+            memcpy(s->data + d->offset, d->buf, copy);
+        }
+    }
+    if (set->param) {
+        memcpy(s->param, set->param, sizeof(s->param));
+        s->has_param = 1;
+    }
+    sos_savemem_flush_locked(slot);
+    pthread_mutex_unlock(&sos_savemem_lock);
+    return 0;
+}
+
+static int32_t sos_savedata_sync_mem(const SosSaveMemSync *sync)
+{
+    if (!sync) return (int32_t)0x809f0004;
+    uint32_t slot = sync->slotId;
+    if (slot >= SOS_SAVEMEM_SLOTS) slot = 0;
+    pthread_mutex_lock(&sos_savemem_lock);
+    sos_savemem_flush_locked(slot);
+    pthread_mutex_unlock(&sos_savemem_lock);
+    return 0;
+}
+
+// ---- AppContent TemporaryData & Addcont stubs ----
+static int32_t sos_appcontent_temp_mount2(uint32_t option, char *mount_point)
+{
+    (void)option;
+    if (!mount_point) return (int32_t)0x80d90002;
+#ifdef __SWITCH__
+    mkdir("/switch/sons-of-sparta-nx2", 0777);
+    mkdir("/switch/sons-of-sparta-nx2/temp0", 0777);
+#endif
+    memset(mount_point, 0, 16);
+    memcpy(mount_point, "/temp0", 7);
+    note_write(mount_point, 16);
+    return 0;
+}
+
+static int32_t sos_appcontent_temp_avail_kb(const char *mount_point, uint64_t *avail_kb)
+{
+    (void)mount_point;
+    if (avail_kb) {
+        *avail_kb = 1048576ULL; // 1 GiB
+        note_write(avail_kb, sizeof(*avail_kb));
+    }
+    return 0;
+}
+
+static int32_t sos_appcontent_addcont_mount(void)
+{
+    return (int32_t)0x80d9000b; // SCE_APP_CONTENT_ERROR_DRM_NO_ENTITLEMENT
+}
+
+// ---- Offline NpWebApi stubs ----
+static int32_t sos_npwebapi_return_id(void) { return 1; }
+static int32_t sos_npwebapi_offline(void) { return (int32_t)0x80552910; } // SIGNED_IN_USER_NOT_FOUND
+static int32_t sos_npwebapi_err(void) { return -1; }
+
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
     if (!name) return 0;
@@ -1118,5 +1383,37 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "wzvqT4UqKX8")) return (uintptr_t)sos_kernel_load_start_module; // sceKernelLoadStartModule
     if (bb_nid_eq(name, "LwG8g3niqwA")) return (uintptr_t)sos_kernel_dlsym;             // sceKernelDlsym
     if (bb_nid_eq(name, "QKd0qM58Qes")) return (uintptr_t)sos_kernel_stop_unload_module; // sceKernelStopUnloadModule
+    // SaveDataMemory2 (Unity PlayerPrefs / save memory slots)
+    if (bb_nid_eq(name, "TywrFKCoLGY")) return (uintptr_t)sos_savedata_init3;           // sceSaveDataInitialize3
+    if (bb_nid_eq(name, "oQySEUfgXRA")) return (uintptr_t)sos_savedata_setup_mem2;      // sceSaveDataSetupSaveDataMemory2
+    if (bb_nid_eq(name, "QwOO7vegnV8")) return (uintptr_t)sos_savedata_get_mem2;        // sceSaveDataGetSaveDataMemory2
+    if (bb_nid_eq(name, "cduy9v4YmT4")) return (uintptr_t)sos_savedata_set_mem2;        // sceSaveDataSetSaveDataMemory2
+    if (bb_nid_eq(name, "wiT9jeC7xPw")) return (uintptr_t)sos_savedata_sync_mem;        // sceSaveDataSyncSaveDataMemory
+    // AppContent TemporaryData & Addcont
+    if (bb_nid_eq(name, "buYbeLOGWmA")) return (uintptr_t)sos_appcontent_temp_mount2;   // sceAppContentTemporaryDataMount2
+    if (bb_nid_eq(name, "bcolXMmp6qQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentTemporaryDataUnmount
+    if (bb_nid_eq(name, "a5N7lAG0y2Q")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentTemporaryDataFormat
+    if (bb_nid_eq(name, "SaKib2Ug0yI")) return (uintptr_t)sos_appcontent_temp_avail_kb; // sceAppContentTemporaryDataGetAvailableSpaceKb
+    if (bb_nid_eq(name, "VANhIWcqYak")) return (uintptr_t)sos_appcontent_addcont_mount; // sceAppContentAddcontMount
+    if (bb_nid_eq(name, "3rHWaV-1KC4")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentAddcontUnmount
+    // Additional SystemService helpers
+    if (bb_nid_eq(name, "x1UB9bwDSOw")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceDisableMusicPlayer
+    if (bb_nid_eq(name, "9kPCz7Or+1Y")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceReenableMusicPlayer
+    if (bb_nid_eq(name, "O3irWUQ2s-g")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceEnablePersonalEyeToEyeDistanceSetting
+    if (bb_nid_eq(name, "PQ+SjXAg3EM")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceDisableSuspendConfirmationDialog
+    if (bb_nid_eq(name, "Rn32O5PDlmo")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceEnableSuspendConfirmationDialog
+    if (bb_nid_eq(name, "mPpPxv5CZt4")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceGetHdrToneMapLuminance
+    if (bb_nid_eq(name, "JoBqSQt1yyA")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceLoadExec
+    if (bb_nid_eq(name, "w9wlKcHrmm8")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceShowControllerSettings
+    // Offline NpWebApi
+    if (bb_nid_eq(name, "G3AnLNdRBjE")) return (uintptr_t)sos_npwebapi_return_id;       // sceNpWebApiInitialize
+    if (bb_nid_eq(name, "zk6c65xoyO0")) return (uintptr_t)sos_npwebapi_return_id;       // sceNpWebApiCreateContextA
+    if (bb_nid_eq(name, "XUjdsSTTZ3U")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiDeleteContext
+    if (bb_nid_eq(name, "rdgs5Z1MyFw")) return (uintptr_t)sos_npwebapi_return_id;       // sceNpWebApiCreateRequest
+    if (bb_nid_eq(name, "noQgleu+KLE")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiDeleteRequest
+    if (bb_nid_eq(name, "KjNeZ-29ysQ")) return (uintptr_t)sos_npwebapi_offline;         // sceNpWebApiSendRequest2
+    if (bb_nid_eq(name, "CQtPRSF6Ds8")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiReadData
+    if (bb_nid_eq(name, "VwJ5L0Higg0")) return (uintptr_t)sos_npwebapi_err;             // sceNpWebApiGetHttpResponseHeaderValue
+    if (bb_nid_eq(name, "743ZzEBzlV8")) return (uintptr_t)sos_npwebapi_err;             // sceNpWebApiGetHttpResponseHeaderValueLength
     return 0;
 }

@@ -207,6 +207,13 @@ static int32_t guest_pad_read_state(int32_t handle, BbSwitchPadData *out)
     return result;
 }
 
+static int32_t guest_pad_read(int32_t handle, BbSwitchPadData *out, int32_t num)
+{
+    if (num <= 0 || !out) return PAD_INVALID_ARG;
+    const int32_t result = guest_pad_read_state(handle, out);
+    return result ? result : 1;
+}
+
 static int32_t guest_pad_info(int32_t handle, BbSwitchPadControllerInfo *out)
 {
     pthread_mutex_lock(&pad_lock);
@@ -251,6 +258,7 @@ uintptr_t bb_switch_pad_resolve(const char *name, int is_data, void *context)
     EXPORT("xk0AcarP3V4#A#B", guest_pad_open);
     EXPORT("6ncge5+l5Qs#A#B", guest_pad_close);
     EXPORT("YndgXqQVV7c#A#B", guest_pad_read_state);
+    EXPORT("q1cHNfGycLI#A#B", guest_pad_read);
     EXPORT("gjP9-KQzoUk#A#B", guest_pad_info);
     EXPORT("yFVnOdGxvZY#A#B", guest_pad_vibration);
     return 0;

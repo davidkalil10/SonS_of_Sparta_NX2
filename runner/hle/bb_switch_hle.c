@@ -1171,7 +1171,14 @@ uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
     EXPORT("uFJpaKNBAj4#R#S", np_register_presence_callback);
     EXPORT("eQH7nWPcAgc#R#S", np_get_state);
     EXPORT("3Zl8BePTh9Y#R#S", np_check_callback);
+    EXPORT("rbknaUjpqWo#R#S", np_get_account_id_a);
+    EXPORT("a8R9-75u4iM#R#S", np_get_account_id_a);
+    EXPORT("p-o74CnoNzY#R#S", np_get_np_id);
+    EXPORT("XDncXQIJUSk#R#S", np_get_online_id);
     EXPORT("iQw3iQPhvUQ#J#K", netctl_check_callback);
+    EXPORT("gky0+oaNM4k#J#K", netctl_init);
+    EXPORT("Z4wwCFiBELQ#J#K", netctl_term);
+    EXPORT("obuxdTiwkF8#J#K", netctl_get_info);
     EXPORT("ts6GlZOKRrE#n#o", playgo_init);
     EXPORT("M1Gma1ocrGE#n#o", playgo_open);
     EXPORT("73fF1MFU8hA#n#o", playgo_chunk_ids);
