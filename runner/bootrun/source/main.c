@@ -1542,17 +1542,6 @@ static __attribute__((noreturn)) void return_to_launcher(int stragglers)
     _exit(0);
 }
 
-static void boot_trace(const char *msg)
-{
-    mkdir(BB_DIR, 0777);
-    FILE *f = fopen(BB_DIR "/boot-trace.txt", "a");
-    if (!f) return;
-    fprintf(f, "%s\n", msg);
-    fflush(f);
-    (void)fsync(fileno(f));
-    fclose(f);
-}
-
 extern const char __code_start[];
 
 static void early_abort_handler(int sig)
@@ -1586,7 +1575,6 @@ void userAppInit(void)
 
 int main(int argc, char **argv)
 {
-    (void)boot_trace;
     // This NRO's path, for the relaunch; "launcher" when it relaunched itself from the game
     // (+ and - held), so the launcher shows even with launcher = off.
     if (argc > 0 && argv && argv[0] && strlen(argv[0]) < sizeof(self_path))

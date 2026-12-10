@@ -112,8 +112,8 @@ static const char *sos_kernel_get_sandbox_word(void)
 static int sos_kernel_noop_ok(void) { return 0; }
 static int sos_kernel_install_exception_handler(int signum, uintptr_t handler)
 {
-    fprintf(stderr, "GC_EXC: InstallExceptionHandler(sig=%d, handler=%#" PRIxPTR ")\n",
-            signum, handler);
+    fprintf(stderr, "GC_EXC: InstallExceptionHandler(sig=%d, handler=%#llx)\n",
+            signum, (unsigned long long)handler);
     return 0;
 }
 static int sos_kernel_raise_exception(uintptr_t thread, int signum)
@@ -121,8 +121,8 @@ static int sos_kernel_raise_exception(uintptr_t thread, int signum)
     static uint32_t raise_count = 0;
     uint32_t c = __atomic_add_fetch(&raise_count, 1, __ATOMIC_RELAXED);
     if (c <= 10 || (c % 50) == 0) {
-        fprintf(stderr, "GC_EXC: RaiseException #%u (thread=%#" PRIxPTR ", sig=%d) -> ESRCH\n",
-                c, thread, signum);
+        fprintf(stderr, "GC_EXC: RaiseException #%u (thread=%#llx, sig=%d) -> ESRCH\n",
+                c, (unsigned long long)thread, signum);
     }
     return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
 }
