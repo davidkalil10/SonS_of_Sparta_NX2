@@ -711,12 +711,16 @@ static int32_t thread_set_prio(GuestThread *t, int value)
 }
 static int32_t thread_set_affinity(GuestThread *t, uint64_t value)
 {
+    fprintf(stderr, "THREAD: set_affinity enter t=%p val=%#llx\n", (void *)t, (unsigned long long)value);
+    fflush(stderr);
     GuestThread *f = find_thread(t);
     if (!f) return ERR(ESRCH);
     pthread_mutex_lock(&active->lock);
     f->attr.affinity = value;
     pthread_mutex_unlock(&active->lock);
     sched_changed(f);
+    fprintf(stderr, "THREAD: set_affinity exit t=%p -> 0\n", (void *)t);
+    fflush(stderr);
     return 0;
 }
 static int32_t thread_get_affinity(GuestThread *t, uint64_t *out)
@@ -732,11 +736,15 @@ static int32_t thread_get_affinity(GuestThread *t, uint64_t *out)
 }
 static int32_t thread_rename(GuestThread *t, const char *name)
 {
+    fprintf(stderr, "THREAD: rename enter t=%p name=%p\n", (void *)t, (const void *)name);
+    fflush(stderr);
     GuestThread *f = find_thread(t);
     if (!f) return ERR(ESRCH);
     if (!name) return ERR(EINVAL);
     char label[sizeof(f->name)] = {0};
     snprintf(label, sizeof(label), "%s", name);
+    fprintf(stderr, "THREAD: rename label=\"%s\"\n", label);
+    fflush(stderr);
     pthread_mutex_lock(&active->lock);
     memcpy(f->name, label, sizeof(label));
     pthread_mutex_unlock(&active->lock);
@@ -744,6 +752,8 @@ static int32_t thread_rename(GuestThread *t, const char *name)
         active->callbacks.set_label(label, active->callbacks.opaque);
         if (bb_switch_sampler_register) bb_switch_sampler_register(label);
     }
+    fprintf(stderr, "THREAD: rename exit label=\"%s\" -> 0\n", label);
+    fflush(stderr);
     return 0;
 }
 static int32_t thread_equal(GuestThread *a, GuestThread *b) { return a == b; }
