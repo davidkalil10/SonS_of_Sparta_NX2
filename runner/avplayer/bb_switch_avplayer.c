@@ -53,7 +53,7 @@ static uint64_t read64(const void *base, size_t offset)
 static void *av_init(const void *init)
 {
     Player *p = init ? player_new(read64(init, 80), read64(init, 88)) : NULL;
-    fprintf(stderr, "AvPlayer: player %p without a decoder (movies end at once)\n", (void *)p);
+    printf("AvPlayer: player %p without a decoder (movies end at once)\n", (void *)p);
     return p;
 }
 // AvPlayerInitDataEx: this_size first, so the event replacement starts at byte 88.
@@ -62,7 +62,7 @@ static int32_t av_init_ex(const void *init, void **handle)
     if (!init || !handle) return -1;
     Player *p = player_new(read64(init, 88), read64(init, 96));
     *handle = p;
-    fprintf(stderr, "AvPlayer: player %p (Ex) without a decoder (movies end at once)\n", (void *)p);
+    printf("AvPlayer: player %p (Ex) without a decoder (movies end at once)\n", (void *)p);
     return p ? 0 : -1;
 }
 static int32_t av_post_init(void *h, const void *data) { (void)data; return player(h) ? 0 : -1; }
@@ -70,7 +70,7 @@ static int32_t av_add_source(void *h, const char *path)
 {
     Player *p = player(h);
     if (!p) return -1;
-    fprintf(stderr, "AvPlayer: source %s skipped\n", path ? path : "(null)");
+    printf("AvPlayer: source %s skipped\n", path ? path : "(null)");
     emit(p, EVENT_READY);
     return 0;
 }
@@ -83,6 +83,7 @@ static int32_t av_start(void *h)
 {
     Player *p = player(h);
     if (!p) return -1;
+    printf("AvPlayer: start %p -> PLAY + STOP\n", (void *)p);
     emit(p, EVENT_PLAY);
     emit(p, EVENT_STOP);
     return 0;

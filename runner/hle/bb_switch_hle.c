@@ -584,6 +584,7 @@ static int sos_sysmodule_bit(uint16_t id)
     case 0xa2: return 17; /* SCE_SYSMODULE_NP_SCORE_RANKING */
     case 0xa3: return 18; /* SCE_SYSMODULE_NP_MATCHING2 */
     case 0xa4: return 19; /* SCE_SYSMODULE_MESSAGE_DIALOG / NP_PROFILE_DIALOG */
+    case 0xa5: return 35; /* SCE_SYSMODULE_AV_PLAYER */
     case 0xa7: return 20; /* SCE_SYSMODULE_AUDIO_3D */
     case 0xa8: return 21; /* SCE_SYSMODULE_NP_UTILITY */
     case 0xa9: return 22; /* SCE_SYSMODULE_WEB_BROWSER_DIALOG */
