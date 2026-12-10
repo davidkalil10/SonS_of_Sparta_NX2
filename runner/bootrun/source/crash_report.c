@@ -287,6 +287,27 @@ static _Thread_local int host_timed;
 enum { HITCH_THREADS = 2 };
 static _Atomic uintptr_t hitch_host[HITCH_THREADS];
 static _Thread_local int hitch_slot = -1; // 0 main, 1 GXRenderThread, 2 other
+extern atomic_int g_sos_hot_trace;
+
+static int hot_skip_name(const char *s)
+{
+    if (!s) return 1;
+    if (!strncmp(s, "mem", 3) || !strncmp(s, "str", 3) || !strncmp(s, "wcs", 3)) return 1;
+    if (strstr(s, "Mutex") || strstr(s, "mutex") || strstr(s, "Cond") || strstr(s, "cond")) return 1;
+    if (strstr(s, "Rwlock") || strstr(s, "rwlock") || strstr(s, "Equeue")) return 1;
+    if (!strncmp(s, "sceGnm", 6) || !strncmp(s, "sceVideoOut", 11) || !strncmp(s, "scePad", 6)) return 1;
+    if (!strncmp(s, "sceAudioOut", 11) || !strncmp(s, "sceRtc", 6)) return 1;
+    if (!strcmp(s, "scePthreadSelf") || !strcmp(s, "pthread_self") || !strcmp(s, "scePthreadGetspecific")) return 1;
+    if (!strcmp(s, "sceKernelUsleep") || !strcmp(s, "sceKernelClockGettime") || !strcmp(s, "sceKernelGetProcessTime")) return 1;
+    if (!strcmp(s, "sceKernelPread") || !strcmp(s, "sceKernelRead") || !strcmp(s, "sceKernelLseek")) return 1;
+    if (!strcmp(s, "atan2f") || !strcmp(s, "fmodf") || !strcmp(s, "scePthreadEqual")) return 1;
+    if (!strncmp(s, "YCV5dGGBcCo", 11) || !strncmp(s, "IKP8typ0QUk", 11) ||
+        !strncmp(s, "fgxnMeTNUtY", 11) || !strncmp(s, "04AjkP0jO9U", 11) ||
+        !strncmp(s, "fjN6NQHhK8k", 11) || !strncmp(s, "C36iRE0F5sE", 11) ||
+        !strncmp(s, "23CPPI1tyBY", 11) || !strncmp(s, "JTvBflhYazQ", 11)) return 1;
+    return 0;
+}
+
 static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
 {
     recent.target=target; recent.rip=rip; recent.sp=sp; recent.active=1;
@@ -349,6 +370,17 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
                     }
                     fprintf(stderr, "\n");
                 }
+                fflush(stderr);
+            }
+        }
+        if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) && !hot_skip_name(im->name)) {
+            static atomic_int hot_calls = 0;
+            int hn = atomic_fetch_add_explicit(&hot_calls, 1, memory_order_relaxed);
+            if (hn < 400) {
+                uintptr_t grip = bbcpu_guest_rip();
+                fprintf(stderr, "HOT #%d [%s] enter %s guest=+%#" PRIxPTR " sp=%#" PRIxPTR "\n",
+                        hn, bbcpu_get_thread_label(), im->name,
+                        (grip >= image_base) ? (grip - image_base) : grip, sp);
                 fflush(stderr);
             }
         }
@@ -526,10 +558,20 @@ static void *rip_sampler(void *arg)
     (void)arg;
     const uint64_t freq = armGetSystemTickFreq();
     uint64_t next_report = armGetSystemTick() + 10 * freq;
+    uint64_t next_hot = 0;
     for (;;) {
         svcSleepThread(1000000);
         if (atomic_load(&sampler_stop)) break;
         const uint64_t tick = armGetSystemTick();
+        if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) && tick >= next_hot) {
+            next_hot = tick + freq / 10;
+            static unsigned hot_ticks = 0;
+            if (++hot_ticks <= 80) {
+                fprintf(stderr, "HOT_TICK #%u\n", hot_ticks);
+                bbcpu_thread_states(where_line, NULL);
+                fflush(stderr);
+            }
+        }
         for (unsigned t = 0; t < SAMPLE_THREADS; ++t) {
             uint64_t rips[4];
             const size_t n = bbcpu_thread_rips(sample_names[t], rips, 4);

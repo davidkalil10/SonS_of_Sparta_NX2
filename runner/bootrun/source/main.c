@@ -412,10 +412,25 @@ static void gpu_error_notifications(const char *when)
     }
 }
 
+atomic_int g_sos_hot_trace = 0;
+
 static void line_flush(void)
 {
     bool driver_failed = false;
     if (line_pending_len) {
+        if (line_pending_len < sizeof(line_pending)) {
+            line_pending[line_pending_len] = 0;
+            if (strstr(line_pending, "asks for flip rate 0")) {
+                line_pending_len = 0;
+                return;
+            }
+            if (!atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) &&
+                strstr(line_pending, "sharedassets4.assets.resS")) {
+                atomic_store_explicit(&g_sos_hot_trace, 1, memory_order_release);
+                fprintf(stderr, "HOT_TRACE: armed on sharedassets4.assets.resS\n");
+                fflush(stderr);
+            }
+        }
         static int reported;
         if (!__atomic_load_n(&reported, __ATOMIC_RELAXED) && line_pending_len < sizeof(line_pending)) {
             line_pending[line_pending_len] = 0;
@@ -428,7 +443,9 @@ static void line_flush(void)
         log_write(line_pending, line_pending_len);
         if (line_pending_len < sizeof(line_pending)) {
             line_pending[line_pending_len] = 0;
-            if (strstr(line_pending, "Error") || strstr(line_pending, "error") ||
+            const int hot = atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed);
+            if (hot ||
+                strstr(line_pending, "Error") || strstr(line_pending, "error") ||
                 strstr(line_pending, "[SCE]") || strstr(line_pending, "FAIL") ||
                 strstr(line_pending, "abort") || strstr(line_pending, "assert")) {
                 fwrite(line_pending, 1, line_pending_len, stderr);
