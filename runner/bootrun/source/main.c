@@ -1221,11 +1221,6 @@ static void guest_exit(void)
     exit(0);
 }
 
-static int is_deferred_plugin(const char *name)
-{
-    return name && !strcasecmp(name, "UnityNpToolkit2.prx");
-}
-
 static int enter_guest(const BbBoot *boot, uint8_t *image, BbGuestSpace *space,
                        BbSwitchThreadState *threads,
                        uint64_t *guest_result, char *error, size_t cap);
