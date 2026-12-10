@@ -92,13 +92,52 @@ static int32_t av_ok(void *h) { return player(h) ? 0 : -1; }
 static int32_t av_ok1(void *h, uint64_t a) { (void)a; return player(h) ? 0 : -1; }
 static bool av_inactive(void *h) { (void)h; return false; }
 static bool av_no_frame(void *h, void *frame) { (void)h; (void)frame; return false; }
-static int32_t av_stream_count(void *h) { (void)h; return 0; }
-static int32_t av_stream_info(void *h, uint32_t index, void *info) { (void)h; (void)index; (void)info; return -1; }
+static bool av_no_video_frame_ex(void *h, void *frame)
+{
+    if (player(h) && frame) {
+        // Unity PS4VideoMedia::GetMediaInfoFromFrame reads dimensions/aspect from the
+        // SceAvPlayerFrameInfoEx struct even after GetVideoDataEx returns false and
+        // IsActive returns false. Populate valid 1920x1080 metadata with pData = NULL.
+        uint32_t w = 1920, h_px = 1080;
+        float aspect = 16.0f / 9.0f;
+        uint8_t *b = (uint8_t *)frame;
+        memcpy(b + 0x18, &w, sizeof(w));      // details.video.width
+        memcpy(b + 0x1c, &h_px, sizeof(h_px)); // details.video.height
+        memcpy(b + 0x20, &aspect, sizeof(aspect)); // details.video.aspectRatio
+        memcpy(b + 0x3c, &w, sizeof(w));      // details.video.pitch / width
+    }
+    return false;
+}
+static int32_t av_stream_count(void *h)
+{
+    if (!player(h)) return -1;
+    printf("AvPlayer: stream_count %p -> 1\n", h);
+    return 1;
+}
+static int32_t av_stream_info(void *h, uint32_t index, void *info)
+{
+    if (!player(h) || index != 0 || !info) return -1;
+    // SceAvPlayerStreamInfo (40 bytes): type=0 (VIDEO), width=1920, height=1080,
+    // aspectRatio=16/9, duration=100ms.
+    memset(info, 0, 40);
+    uint32_t type = 0, w = 1920, h_px = 1080;
+    float aspect = 16.0f / 9.0f;
+    uint64_t duration = 100;
+    uint8_t *b = (uint8_t *)info;
+    memcpy(b + 0x00, &type, sizeof(type));
+    memcpy(b + 0x08, &w, sizeof(w));
+    memcpy(b + 0x0c, &h_px, sizeof(h_px));
+    memcpy(b + 0x10, &aspect, sizeof(aspect));
+    memcpy(b + 0x18, &duration, sizeof(duration));
+    printf("AvPlayer: stream_info %p [%u] -> VIDEO 1920x1080 100ms\n", h, index);
+    return 0;
+}
 static uint64_t av_current_time(void *h) { (void)h; return 0; }
 static int32_t av_close(void *h)
 {
     Player *p = player(h);
     if (!p) return -1;
+    printf("AvPlayer: close %p\n", (void *)p);
     p->callback = 0;
     __atomic_clear(&p->used, __ATOMIC_RELEASE);
     return 0;
@@ -117,7 +156,7 @@ uintptr_t bb_switch_avplayer_resolve(const char *symbol)
         {"sceAvPlayerJumpToTime", av_ok1}, {"sceAvPlayerSetAvSyncMode", av_ok1},
         {"sceAvPlayerSetTrickSpeed", av_ok1}, {"sceAvPlayerSetLogCallback", av_ok1},
         {"sceAvPlayerIsActive", av_inactive}, {"sceAvPlayerGetVideoData", av_no_frame},
-        {"sceAvPlayerGetVideoDataEx", av_no_frame}, {"sceAvPlayerGetAudioData", av_no_frame},
+        {"sceAvPlayerGetVideoDataEx", av_no_video_frame_ex}, {"sceAvPlayerGetAudioData", av_no_frame},
         {"sceAvPlayerStreamCount", av_stream_count}, {"sceAvPlayerGetStreamInfo", av_stream_info},
         {"sceAvPlayerCurrentTime", av_current_time}, {"sceAvPlayerClose", av_close},
     };
