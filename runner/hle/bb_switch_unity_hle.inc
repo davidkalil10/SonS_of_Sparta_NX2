@@ -221,77 +221,124 @@ static int sos_system_param_string(int32_t param_id, char *buf, size_t max_size)
 }
 
 // ---- PS4 EventFlag (used by Unity job/render threads) ----
+#define SOS_EF_MAX 512
 typedef struct {
+    int inited;
+    int used;
+    int refs;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     uint64_t pattern;
     int canceled;
 } SosEventFlag;
 
+static SosEventFlag sos_ef_pool[SOS_EF_MAX];
+static int sos_ef_cursor = 0;
+static pthread_mutex_t sos_ef_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static SosEventFlag *sos_ef_acquire(SosEventFlag *ef)
+{
+    const uintptr_t p = (uintptr_t)ef;
+    const uintptr_t lo = (uintptr_t)&sos_ef_pool[0];
+    const uintptr_t hi = (uintptr_t)&sos_ef_pool[SOS_EF_MAX];
+    if (p < lo || p >= hi || ((p - lo) % sizeof(SosEventFlag)) != 0)
+        return NULL;
+    pthread_mutex_lock(&sos_ef_pool_lock);
+    if (!ef->used) {
+        pthread_mutex_unlock(&sos_ef_pool_lock);
+        return NULL;
+    }
+    __atomic_fetch_add(&ef->refs, 1, __ATOMIC_ACQ_REL);
+    pthread_mutex_unlock(&sos_ef_pool_lock);
+    return ef;
+}
+
+static void sos_ef_release(SosEventFlag *ef)
+{
+    if (ef) __atomic_fetch_sub(&ef->refs, 1, __ATOMIC_RELEASE);
+}
+
 static int sos_ef_create(SosEventFlag **out_ef, const char *name, uint32_t attr,
                          uint64_t init_pattern, const void *opt)
 {
     (void)name; (void)attr; (void)opt;
     if (!out_ef) return (int)0x80020016u;
-    SosEventFlag *ef = (SosEventFlag *)calloc(1, sizeof(*ef));
+    pthread_mutex_lock(&sos_ef_pool_lock);
+    SosEventFlag *ef = NULL;
+    for (int k = 0; k < SOS_EF_MAX; ++k) {
+        int idx = (sos_ef_cursor + k) % SOS_EF_MAX;
+        SosEventFlag *cand = &sos_ef_pool[idx];
+        if (!cand->used && __atomic_load_n(&cand->refs, __ATOMIC_ACQUIRE) == 0) {
+            ef = cand;
+            sos_ef_cursor = (idx + 1) % SOS_EF_MAX;
+            if (!ef->inited) {
+                pthread_mutex_init(&ef->lock, NULL);
+                pthread_cond_init(&ef->cond, NULL);
+                ef->inited = 1;
+            }
+            pthread_mutex_lock(&ef->lock);
+            ef->pattern = init_pattern;
+            ef->canceled = 0;
+            pthread_mutex_unlock(&ef->lock);
+            ef->used = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&sos_ef_pool_lock);
     if (!ef) return (int)0x8002000cu;
-    pthread_mutex_init(&ef->lock, NULL);
-    pthread_cond_init(&ef->cond, NULL);
-    ef->pattern = init_pattern;
     *out_ef = ef;
-    fprintf(stderr, "EF create: ef=%p name=%s attr=%#x init=%#llx\n",
-            (void *)ef, (name && (uintptr_t)name > 0x10000u) ? name : "(null)",
-            attr, (unsigned long long)init_pattern);
     return 0;
 }
 
 static int sos_ef_delete(SosEventFlag *ef)
 {
-    if (!ef) return (int)0x80020016u;
-    pthread_cond_destroy(&ef->cond);
-    pthread_mutex_destroy(&ef->lock);
-    free(ef);
+    SosEventFlag *e = sos_ef_acquire(ef);
+    if (!e) return (int)0x80020016u;
+    pthread_mutex_lock(&e->lock);
+    e->canceled = 1;
+    pthread_cond_broadcast(&e->cond);
+    pthread_mutex_unlock(&e->lock);
+    pthread_mutex_lock(&sos_ef_pool_lock);
+    e->used = 0;
+    pthread_mutex_unlock(&sos_ef_pool_lock);
+    sos_ef_release(e);
     return 0;
 }
 
 static int sos_ef_set(SosEventFlag *ef, uint64_t bit_pattern)
 {
-    if (!ef) return (int)0x80020016u;
-    static unsigned ef_set_log = 0;
-    if (++ef_set_log <= 15) {
-        fprintf(stderr, "EF set #%u: ef=%p pat=%#llx\n",
-                ef_set_log, (void *)ef, (unsigned long long)bit_pattern);
-    }
-    pthread_mutex_lock(&ef->lock);
-    ef->pattern |= bit_pattern;
-    pthread_cond_broadcast(&ef->cond);
-    pthread_mutex_unlock(&ef->lock);
+    SosEventFlag *e = sos_ef_acquire(ef);
+    if (!e) return (int)0x80020016u;
+    pthread_mutex_lock(&e->lock);
+    e->pattern |= bit_pattern;
+    pthread_cond_broadcast(&e->cond);
+    pthread_mutex_unlock(&e->lock);
+    sos_ef_release(e);
     return 0;
 }
 
 static int sos_ef_clear(SosEventFlag *ef, uint64_t bit_pattern)
 {
-    if (!ef) return (int)0x80020016u;
-    static unsigned ef_clr_log = 0;
-    if (++ef_clr_log <= 15) {
-        fprintf(stderr, "EF clear #%u: ef=%p pat=%#llx\n",
-                ef_clr_log, (void *)ef, (unsigned long long)bit_pattern);
-    }
-    pthread_mutex_lock(&ef->lock);
-    ef->pattern &= bit_pattern;
-    pthread_mutex_unlock(&ef->lock);
+    SosEventFlag *e = sos_ef_acquire(ef);
+    if (!e) return (int)0x80020016u;
+    pthread_mutex_lock(&e->lock);
+    e->pattern &= bit_pattern;
+    pthread_mutex_unlock(&e->lock);
+    sos_ef_release(e);
     return 0;
 }
 
 static int sos_ef_cancel(SosEventFlag *ef, uint64_t set_pattern, int *num_wait_threads)
 {
-    if (!ef) return (int)0x80020016u;
-    pthread_mutex_lock(&ef->lock);
-    ef->pattern = set_pattern;
-    ef->canceled = 1;
+    SosEventFlag *e = sos_ef_acquire(ef);
+    if (!e) return (int)0x80020016u;
+    pthread_mutex_lock(&e->lock);
+    e->pattern = set_pattern;
+    e->canceled = 1;
     if (num_wait_threads) *num_wait_threads = 0;
-    pthread_cond_broadcast(&ef->cond);
-    pthread_mutex_unlock(&ef->lock);
+    pthread_cond_broadcast(&e->cond);
+    pthread_mutex_unlock(&e->lock);
+    sos_ef_release(e);
     return 0;
 }
 
@@ -305,8 +352,10 @@ static int sos_ef_match(uint64_t cur, uint64_t want, uint32_t mode)
 static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mode,
                        uint64_t *result_pat, uint32_t *timeout_us)
 {
-    if (!ef || !bit_pattern) return (int)0x80020016u;
-    pthread_mutex_lock(&ef->lock);
+    if (!bit_pattern) return (int)0x80020016u;
+    SosEventFlag *e = sos_ef_acquire(ef);
+    if (!e) return (int)0x80020016u;
+    pthread_mutex_lock(&e->lock);
     int rc = 0;
     struct timespec deadline = {0};
     int has_timeout = (timeout_us != NULL);
@@ -316,32 +365,38 @@ static int sos_ef_wait(SosEventFlag *ef, uint64_t bit_pattern, uint32_t wait_mod
         deadline.tv_sec += (time_t)(ns / 1000000000ULL);
         deadline.tv_nsec = (long)(ns % 1000000000ULL);
     }
-    while (!ef->canceled && !sos_ef_match(ef->pattern, bit_pattern, wait_mode)) {
+    while (!e->canceled && !sos_ef_match(e->pattern, bit_pattern, wait_mode)) {
         if (has_timeout) {
-            int w = pthread_cond_timedwait(&ef->cond, &ef->lock, &deadline);
-            if (w == ETIMEDOUT) {
+            int w = pthread_cond_timedwait(&e->cond, &e->lock, &deadline);
+            if (w != 0) {
                 if (timeout_us) *timeout_us = 0;
                 rc = (int)0x8002003cu; // SCE_KERNEL_ERROR_ETIMEDOUT
                 break;
             }
         } else {
-            pthread_cond_wait(&ef->cond, &ef->lock);
+            pthread_cond_wait(&e->cond, &e->lock);
         }
     }
-    if (ef->canceled) rc = (int)0x80020059u; // ECANCELED
-    if (result_pat) *result_pat = ef->pattern;
+    if (e->canceled) rc = (int)0x80020059u; // ECANCELED
+    if (result_pat) *result_pat = e->pattern;
     if (rc == 0) {
-        if (wait_mode & 0x10u) ef->pattern = 0;            // CLEAR_ALL
-        else if (wait_mode & 0x20u) ef->pattern &= ~bit_pattern; // CLEAR_PAT
+        if (wait_mode & 0x10u) e->pattern = 0;            // CLEAR_ALL
+        else if (wait_mode & 0x20u) e->pattern &= ~bit_pattern; // CLEAR_PAT
     }
-    pthread_mutex_unlock(&ef->lock);
+    pthread_mutex_unlock(&e->lock);
+    sos_ef_release(e);
     return rc;
 }
 
 // ---- POSIX & PS4 scePthreadSem semaphores (used by Unity IL2CPP / Boehm GC) ----
+// Slots keep their pthread_mutex_t/pthread_cond_t permanently initialized once created and
+// use refcounting + round-robin allocation so sem_destroy() racing with sem_post()/sem_wait()
+// can never corrupt or destroy a live Horizon mutex/condvar.
 #define SOS_SEM_MAX 8192
 typedef struct {
+    int inited;
     int used;
+    int refs;
     uintptr_t guest_addr;
     pthread_mutex_t lock;
     pthread_cond_t cond;
@@ -350,9 +405,10 @@ typedef struct {
 } SosSem;
 
 static SosSem sos_sem_pool[SOS_SEM_MAX];
+static int sos_sem_cursor = 0;
 static pthread_mutex_t sos_sem_pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static SosSem *sos_sem_from_ptr(uintptr_t p)
+static SosSem *sos_sem_from_ptr_locked(uintptr_t p)
 {
     const uintptr_t lo = (uintptr_t)&sos_sem_pool[0];
     const uintptr_t hi = (uintptr_t)&sos_sem_pool[SOS_SEM_MAX];
@@ -363,61 +419,89 @@ static SosSem *sos_sem_from_ptr(uintptr_t p)
     return NULL;
 }
 
-static SosSem *sos_sem_unpack(SosSem **sem)
+static SosSem *sos_sem_acquire(SosSem **sem)
 {
     if (!sem) return NULL;
-    SosSem *direct = sos_sem_from_ptr((uintptr_t)sem);
-    if (direct) return direct;
-    SosSem *indirect = sos_sem_from_ptr((uintptr_t)*sem);
-    if (indirect) return indirect;
-
-    /* Inline PS4/FreeBSD sem_t (e.g. _magic == 0xffff736d) initialized without our sem_init */
-    const uintptr_t key = (uintptr_t)sem;
     pthread_mutex_lock(&sos_sem_pool_lock);
-    for (int i = 0; i < SOS_SEM_MAX; ++i) {
-        if (sos_sem_pool[i].used && sos_sem_pool[i].guest_addr == key) {
-            pthread_mutex_unlock(&sos_sem_pool_lock);
-            return &sos_sem_pool[i];
-        }
-    }
-    const uint32_t magic = *(const uint32_t *)sem;
-    if ((magic & 0xffffu) == 0x736du || magic == 0) {
-        SosSem *s = NULL;
+    SosSem *s = sos_sem_from_ptr_locked((uintptr_t)sem);
+    if (!s) s = sos_sem_from_ptr_locked((uintptr_t)*sem);
+    if (!s) {
+        /* Inline PS4/FreeBSD sem_t (e.g. _magic == 0xffff736d) initialized without our sem_init */
+        const uintptr_t key = (uintptr_t)sem;
         for (int i = 0; i < SOS_SEM_MAX; ++i) {
-            if (!sos_sem_pool[i].used) {
+            if (sos_sem_pool[i].used && sos_sem_pool[i].guest_addr == key) {
                 s = &sos_sem_pool[i];
-                memset(s, 0, sizeof(*s));
-                s->used = 1;
-                s->guest_addr = key;
-                pthread_mutex_init(&s->lock, NULL);
-                pthread_cond_init(&s->cond, NULL);
-                /* FreeBSD struct _sem { uint32_t _magic; uint32_t _has_waiters; uint32_t _count; } */
-                uint32_t cnt = ((const uint32_t *)sem)[2];
-                if (cnt > 100000u) cnt = 0;
-                s->value = (int32_t)cnt;
-                s->max_value = 0x7fffffff;
                 break;
             }
         }
-        pthread_mutex_unlock(&sos_sem_pool_lock);
-        return s;
+        if (!s) {
+            const uint32_t magic = *(const uint32_t *)sem;
+            if ((magic & 0xffffu) == 0x736du || magic == 0) {
+                for (int k = 0; k < SOS_SEM_MAX; ++k) {
+                    int idx = (sos_sem_cursor + k) % SOS_SEM_MAX;
+                    SosSem *cand = &sos_sem_pool[idx];
+                    if (!cand->used && __atomic_load_n(&cand->refs, __ATOMIC_ACQUIRE) == 0) {
+                        s = cand;
+                        sos_sem_cursor = (idx + 1) % SOS_SEM_MAX;
+                        if (!s->inited) {
+                            pthread_mutex_init(&s->lock, NULL);
+                            pthread_cond_init(&s->cond, NULL);
+                            s->inited = 1;
+                        }
+                        /* FreeBSD struct _sem { uint32_t _magic; uint32_t _has_waiters; uint32_t _count; } */
+                        uint32_t cnt = ((const uint32_t *)sem)[2];
+                        if (cnt > 100000u) cnt = 0;
+                        pthread_mutex_lock(&s->lock);
+                        s->value = (int32_t)cnt;
+                        s->max_value = 0x7fffffff;
+                        pthread_mutex_unlock(&s->lock);
+                        s->guest_addr = key;
+                        s->used = 1;
+                        break;
+                    }
+                }
+            }
+        }
     }
+    if (s) __atomic_fetch_add(&s->refs, 1, __ATOMIC_ACQ_REL);
     pthread_mutex_unlock(&sos_sem_pool_lock);
-    return NULL;
+    return s;
+}
+
+static void sos_sem_release(SosSem *s)
+{
+    if (s) __atomic_fetch_sub(&s->refs, 1, __ATOMIC_RELEASE);
 }
 
 static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
 {
     (void)pshared;
     if (!out_sem) return -1;
+    const uintptr_t key = (uintptr_t)out_sem;
     pthread_mutex_lock(&sos_sem_pool_lock);
-    SosSem *s = NULL;
     for (int i = 0; i < SOS_SEM_MAX; ++i) {
-        if (!sos_sem_pool[i].used) {
-            s = &sos_sem_pool[i];
-            memset(s, 0, sizeof(*s));
+        if (sos_sem_pool[i].used && sos_sem_pool[i].guest_addr == key) {
+            sos_sem_pool[i].guest_addr = 0;
+        }
+    }
+    SosSem *s = NULL;
+    for (int k = 0; k < SOS_SEM_MAX; ++k) {
+        int idx = (sos_sem_cursor + k) % SOS_SEM_MAX;
+        SosSem *cand = &sos_sem_pool[idx];
+        if (!cand->used && __atomic_load_n(&cand->refs, __ATOMIC_ACQUIRE) == 0) {
+            s = cand;
+            sos_sem_cursor = (idx + 1) % SOS_SEM_MAX;
+            if (!s->inited) {
+                pthread_mutex_init(&s->lock, NULL);
+                pthread_cond_init(&s->cond, NULL);
+                s->inited = 1;
+            }
+            pthread_mutex_lock(&s->lock);
+            s->value = (int32_t)value;
+            s->max_value = 0x7fffffff;
+            pthread_mutex_unlock(&s->lock);
+            s->guest_addr = key;
             s->used = 1;
-            s->guest_addr = (uintptr_t)out_sem;
             break;
         }
     }
@@ -426,72 +510,96 @@ static int sos_posix_sem_init(SosSem **out_sem, int pshared, uint32_t value)
         fprintf(stderr, "SEM init FAILED: pool full (%d)\n", SOS_SEM_MAX);
         return -1;
     }
-    pthread_mutex_init(&s->lock, NULL);
-    pthread_cond_init(&s->cond, NULL);
-    s->value = (int32_t)value;
-    s->max_value = 0x7fffffff;
     *out_sem = s;
     return 0;
 }
 
 static int sos_posix_sem_destroy(SosSem **sem)
 {
-    SosSem *s = sos_sem_unpack(sem);
-    if (!s) return -1;
+    if (!sem) return -1;
     pthread_mutex_lock(&sos_sem_pool_lock);
+    int is_indirect = 0;
+    SosSem *s = sos_sem_from_ptr_locked((uintptr_t)sem);
+    if (!s) {
+        s = sos_sem_from_ptr_locked((uintptr_t)*sem);
+        if (s) is_indirect = 1;
+    }
+    if (!s) {
+        const uintptr_t key = (uintptr_t)sem;
+        for (int i = 0; i < SOS_SEM_MAX; ++i) {
+            if (sos_sem_pool[i].used && sos_sem_pool[i].guest_addr == key) {
+                s = &sos_sem_pool[i];
+                break;
+            }
+        }
+    }
+    if (!s) {
+        pthread_mutex_unlock(&sos_sem_pool_lock);
+        return -1;
+    }
     s->used = 0;
     s->guest_addr = 0;
+    if (is_indirect) *sem = NULL;
     pthread_mutex_unlock(&sos_sem_pool_lock);
-    pthread_cond_destroy(&s->cond);
-    pthread_mutex_destroy(&s->lock);
-    if (sem && sos_sem_from_ptr((uintptr_t)sem) == NULL &&
-        sos_sem_from_ptr((uintptr_t)*sem) != NULL)
-        *sem = NULL;
     return 0;
 }
 
 static int sos_posix_sem_wait(SosSem **sem)
 {
-    SosSem *s = sos_sem_unpack(sem);
+    SosSem *s = sos_sem_acquire(sem);
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     while (s->value <= 0) pthread_cond_wait(&s->cond, &s->lock);
     --s->value;
     pthread_mutex_unlock(&s->lock);
+    sos_sem_release(s);
     return 0;
 }
 
 static int sos_posix_sem_trywait(SosSem **sem)
 {
-    SosSem *s = sos_sem_unpack(sem);
+    SosSem *s = sos_sem_acquire(sem);
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     if (s->value > 0) {
         --s->value;
         pthread_mutex_unlock(&s->lock);
+        sos_sem_release(s);
         return 0;
     }
     pthread_mutex_unlock(&s->lock);
+    sos_sem_release(s);
     errno = EAGAIN;
     return -1;
 }
 
 static int sos_posix_sem_timedwait(SosSem **sem, const struct timespec *abstime)
 {
-    SosSem *s = sos_sem_unpack(sem);
+    SosSem *s = sos_sem_acquire(sem);
     if (!s) return -1;
+    struct timespec norm = {0};
+    if (abstime) {
+        norm = *abstime;
+        if (norm.tv_nsec >= 1000000000L) {
+            norm.tv_sec += norm.tv_nsec / 1000000000L;
+            norm.tv_nsec %= 1000000000L;
+        } else if (norm.tv_nsec < 0) {
+            norm.tv_nsec = 0;
+        }
+    }
     pthread_mutex_lock(&s->lock);
     int rc = 0;
     while (s->value <= 0) {
         if (abstime) {
-            int w = pthread_cond_timedwait(&s->cond, &s->lock, abstime);
-            if (w == ETIMEDOUT) { errno = ETIMEDOUT; rc = -1; break; }
+            int w = pthread_cond_timedwait(&s->cond, &s->lock, &norm);
+            if (w != 0) { errno = (w == ETIMEDOUT) ? ETIMEDOUT : w; rc = -1; break; }
         } else {
             pthread_cond_wait(&s->cond, &s->lock);
         }
     }
     if (rc == 0) --s->value;
     pthread_mutex_unlock(&s->lock);
+    sos_sem_release(s);
     return rc;
 }
 
@@ -507,43 +615,33 @@ static int sos_posix_sem_reltimedwait(SosSem **sem, uint32_t usec)
 
 static int sos_posix_sem_post(SosSem **sem)
 {
-    SosSem *s = sos_sem_unpack(sem);
-    static unsigned post_log = 0;
-    if (++post_log <= 20) {
-        fprintf(stderr, "SEM post #%u: arg=%p unpacked=%p val_before=%d\n",
-                post_log, (void *)sem, (void *)s, s ? s->value : -999);
-    }
+    SosSem *s = sos_sem_acquire(sem);
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     ++s->value;
     pthread_cond_signal(&s->cond);
     pthread_mutex_unlock(&s->lock);
+    sos_sem_release(s);
     return 0;
 }
 
 static int sos_posix_sem_getvalue(SosSem **sem, int32_t *sval)
 {
-    SosSem *s = sos_sem_unpack(sem);
+    SosSem *s = sos_sem_acquire(sem);
     if (!s) return -1;
     pthread_mutex_lock(&s->lock);
     if (sval) *sval = s->value;
     pthread_mutex_unlock(&s->lock);
+    sos_sem_release(s);
     return 0;
 }
 
 static int sos_sce_pthread_sem_init(SosSem **sem, int32_t flag, int32_t init_count,
                                     int32_t max_count, const char *name)
 {
-    static unsigned init_log = 0;
-    if (++init_log <= 25) {
-        fprintf(stderr, "SCE_SEM init #%u: sem=%p flag=%d init=%d max=%#x a5=%p\n",
-                init_log, (void *)sem, flag, init_count, (unsigned)max_count, (const void *)name);
-    }
-    if (!sem || init_count < 0) {
-        fprintf(stderr, "SEM scePthreadSemInit INVALID: sem=%p flag=%d init=%d max=%d\n",
-                (void *)sem, flag, init_count, max_count);
+    (void)flag; (void)name;
+    if (!sem || init_count < 0)
         return (int)0x80020016u;
-    }
     if (sos_posix_sem_init(sem, 0, (uint32_t)init_count) != 0)
         return (int)0x8002000cu;
     if (max_count > 0 && *sem) (*sem)->max_value = max_count;
@@ -557,12 +655,6 @@ static int sos_sce_pthread_sem_destroy(SosSem **sem)
 
 static int sos_sce_pthread_sem_wait(SosSem **sem)
 {
-    SosSem *s = sos_sem_unpack(sem);
-    static unsigned wait_log = 0;
-    if (++wait_log <= 20) {
-        fprintf(stderr, "SCE_SEM wait #%u: arg=%p *arg=%p unpacked=%p val=%d\n",
-                wait_log, (void *)sem, sem ? (void *)*sem : NULL, (void *)s, s ? s->value : -999);
-    }
     return sos_posix_sem_wait(sem) == 0 ? 0 : (int)0x80020016u;
 }
 
@@ -856,36 +948,22 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
                         sos_linked_modules[i].name, rc);
                 if (res) *res = rc;
             }
-            if (++hit_log <= 1024) {
-                char line[256];
-                int n = snprintf(line, sizeof(line),
-                                 "DYNLIB: LoadStart(\"%s\") -> h=%zu (%s)\n",
-                                 path, i + 1, sos_linked_modules[i].name);
-                if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
-            }
+            (void)hit_log;
             return (int)(i + 1);
         }
     }
-    if (++miss_log <= 64) {
-        char line[256];
-        int n = snprintf(line, sizeof(line),
-                         "DYNLIB: LoadStart(\"%s\") -> ENOENT\n", path);
-        if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
-    }
+    if (++miss_log <= 16)
+        fprintf(stderr, "DYNLIB: LoadStart(\"%s\") -> ENOENT\n", path);
     return (int)0x80020002u; /* SCE_KERNEL_ERROR_ENOENT */
 }
 
 static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
 {
-    static unsigned hit_log = 0, miss_log = 0;
+    static unsigned miss_log = 0;
     if (!symbol || !addrp || handle <= 0 || (size_t)handle > sos_linked_module_count) {
-        if (++miss_log <= 32) {
-            char line[160];
-            int n = snprintf(line, sizeof(line),
-                             "DYNLIB: dlsym(h=%d, sym=%s) -> EINVAL\n",
-                             handle, symbol ? symbol : "(null)");
-            if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
-        }
+        if (++miss_log <= 16)
+            fprintf(stderr, "DYNLIB: dlsym(h=%d, sym=%s) -> EINVAL\n",
+                    handle, symbol ? symbol : "(null)");
         return (int)0x80020016u;
     }
     char nid[12];
@@ -898,13 +976,6 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
             (symlen == 11 && memcmp(sos_linked_exports[i].nid, symbol, 11) == 0)) {
             void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
             *addrp = addr;
-            if (++hit_log <= 1024) {
-                char line[256];
-                int n = snprintf(line, sizeof(line),
-                                 "DYNLIB: dlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
-                                 handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
-                if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
-            }
             return 0;
         }
     }
@@ -950,11 +1021,15 @@ static int64_t sos_umtx_timeout_ns(void *uaddr, void *uaddr2)
         clock_gettime((clockid == 4 || clockid == 1) ? CLOCK_MONOTONIC : CLOCK_REALTIME, &now);
         int64_t sec = (int64_t)ts.tv_sec - (int64_t)now.tv_sec;
         int64_t nsec = (int64_t)ts.tv_nsec - (int64_t)now.tv_nsec;
+        if (sec > 3600) sec = 3600;
+        if (sec < -1) return 0;
         int64_t diff = sec * 1000000000LL + nsec;
         return diff > 0 ? diff : 0;
     }
     if (ts.tv_sec < 0 || (ts.tv_sec == 0 && ts.tv_nsec <= 0)) return 0;
-    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+    int64_t sec = ts.tv_sec > 3600 ? 3600 : (int64_t)ts.tv_sec;
+    int64_t nsec = ts.tv_nsec < 0 ? 0 : (ts.tv_nsec > 999999999L ? 999999999L : (int64_t)ts.tv_nsec);
+    return sec * 1000000000LL + nsec;
 }
 
 static int32_t sos_umtx_op(void *obj, int32_t op, uint64_t val, void *uaddr, void *uaddr2)
