@@ -324,13 +324,19 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
             if (!found) {
                 m->blocks[slot] = (DirectBlock){at, size, type, 1};
                 *out = (int64_t)at;
+                int used_blocks = 0, used_regions = 0;
+                if (size >= (UINT64_C(1) << 20)) {
+                    for (int i = 0; i < MAX_BLOCKS; ++i) used_blocks += m->blocks[i].used != 0;
+                    for (int i = 0; i < MAX_REGIONS; ++i) used_regions += m->regions[i].used != 0;
+                }
                 pthread_mutex_unlock(&m->lock);
                 if (size >= (UINT64_C(1) << 20)) {
-                    char message[176];
+                    char message[224];
                     snprintf(message, sizeof(message),
-                             "PS4 direct memory: %llu MiB at %llu MiB (alignment %#llx, type %d)%s\n",
+                             "PS4 direct memory: %llu MiB at %llu MiB (alignment %#llx, type %d, blk %d/%d, reg %d/%d)%s\n",
                              (unsigned long long)(size >> 20), (unsigned long long)(at >> 20),
                              (unsigned long long)alignment, type,
+                             used_blocks, MAX_BLOCKS, used_regions, MAX_REGIONS,
                              at / window != (at + size - 1) / window ? ", across a GPU window boundary" : "");
                     note(m, message);
                 }
@@ -338,7 +344,18 @@ static int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
             }
         }
     }
+    int used_blocks = 0, used_regions = 0;
+    for (int i = 0; i < MAX_BLOCKS; ++i) used_blocks += m->blocks[i].used != 0;
+    for (int i = 0; i < MAX_REGIONS; ++i) used_regions += m->regions[i].used != 0;
     pthread_mutex_unlock(&m->lock);
+    {
+        char message[224];
+        snprintf(message, sizeof(message),
+                 "PS4 direct memory: FAILED NO_SPACE for %llu KiB (align %#llx, type %d, slot %d, blk %d/%d, reg %d/%d)\n",
+                 (unsigned long long)(size >> 10), (unsigned long long)alignment, type,
+                 slot, used_blocks, MAX_BLOCKS, used_regions, MAX_REGIONS);
+        note(m, message);
+    }
     return NO_SPACE;
 }
 

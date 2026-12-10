@@ -289,6 +289,8 @@ enum { HITCH_THREADS = 2 };
 static _Atomic uintptr_t hitch_host[HITCH_THREADS];
 static _Thread_local int hitch_slot = -1; // 0 main, 1 GXRenderThread, 2 other
 extern atomic_int g_sos_hot_trace;
+extern void sos_hot_log(const char *p, size_t n);
+extern void sos_hot_flush(void);
 
 static int hot_skip_name(const char *s)
 {
@@ -388,13 +390,13 @@ static void *enter(uintptr_t target,uintptr_t rip,uintptr_t sp)
         if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) >= 2 && !hot_skip_name(im->name)) {
             static atomic_int hot_calls = 0;
             int hn = atomic_fetch_add_explicit(&hot_calls, 1, memory_order_relaxed);
-            if (hn < 1000) {
+            if (hn < 4000) {
                 uintptr_t grip = bbcpu_guest_rip();
                 char buf[256];
                 int n = snprintf(buf, sizeof(buf), "HOT2 #%d [%s] enter %s guest=+%#" PRIxPTR " sp=%#" PRIxPTR "\n",
                                  hn, bbcpu_get_thread_label(), im->name,
                                  (grip >= image_base) ? (grip - image_base) : grip, sp);
-                if (n > 0) (void)write(fileno(stderr), buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
+                if (n > 0) sos_hot_log(buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
                 if (hot_call_id < 0) { hot_call_id = hn; hot_call_name = im->name; }
             }
         }
@@ -408,7 +410,7 @@ static void leave(void *first)
         char buf[160];
         int n = snprintf(buf, sizeof(buf), "HOT2 #%d [%s] leave %s\n",
                          hot_call_id, bbcpu_get_thread_label(), hot_call_name ? hot_call_name : "?");
-        if (n > 0) (void)write(fileno(stderr), buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
+        if (n > 0) sos_hot_log(buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
         hot_call_id = -1;
         hot_call_name = NULL;
     }
@@ -579,10 +581,17 @@ static void where_line_hot(const char *name, uint64_t rip, uint64_t rsp, void *a
 {
     (void)arg;
     if (!name) return;
-    if (strcmp(name, "main") && strcmp(name, "Loading.PreloadManager") &&
-        strcmp(name, "UnityGfxDeviceWorker") && strcmp(name, "Gfx Task Executor") &&
-        strcmp(name, "Loading.AsyncRead"))
-        return;
+    // Always report key threads; for worker/pool threads, report whenever they are not parked.
+    const int key = !strcmp(name, "main") || !strcmp(name, "Loading.PreloadManager") ||
+                    !strcmp(name, "UnityGfxDeviceWorker") || !strcmp(name, "Gfx Task Executor") ||
+                    !strcmp(name, "Loading.AsyncRead") || !strcmp(name, "FMOD mixer thread") ||
+                    !strcmp(name, "FMOD Studio update thread") || !strcmp(name, "GfxFlipThread") ||
+                    !strcmp(name, "UnityEOPThread") || !strcmp(name, "Submit Done Thread");
+    if (!key) {
+        if (rip == 0x80d3220ULL || rip == 0x80f3460ULL || rip == 0x80d3560ULL ||
+            rip == 0x80d0fa0ULL || rip == 0x700000000010ULL)
+            return;
+    }
     char buf[384];
     const int rip_in = rip >= image_base && rip - image_base < (UINT64_C(1) << 32);
     int n = snprintf(buf, sizeof(buf), "  W2 %s: %s%#llx stk:", name, rip_in ? "+" : "",
@@ -599,7 +608,7 @@ static void where_line_hot(const char *name, uint64_t rip, uint64_t rsp, void *a
         }
     }
     if (n > 0 && n < (int)sizeof(buf) - 2) { buf[n++] = '\n'; buf[n] = 0; }
-    if (n > 0) (void)write(fileno(stderr), buf, (size_t)n);
+    if (n > 0) sos_hot_log(buf, (size_t)n);
 }
 
 static void *rip_sampler(void *arg)
@@ -615,11 +624,13 @@ static void *rip_sampler(void *arg)
         if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) >= 2 && tick >= next_hot) {
             next_hot = tick + freq / 40; // 25 ms
             static unsigned hot_ticks = 0;
-            if (++hot_ticks <= 200) {
+            if (++hot_ticks <= 400) {
+                if (hot_ticks == 1) memory_report();
                 char hdr[48];
                 int hn = snprintf(hdr, sizeof(hdr), "HOT2_TICK #%u\n", hot_ticks);
-                if (hn > 0) (void)write(fileno(stderr), hdr, (size_t)hn);
+                if (hn > 0) sos_hot_log(hdr, (size_t)hn);
                 bbcpu_thread_states(where_line_hot, NULL);
+                sos_hot_flush();
             }
         }
         for (unsigned t = 0; t < SAMPLE_THREADS; ++t) {

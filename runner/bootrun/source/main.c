@@ -414,6 +414,28 @@ static void gpu_error_notifications(const char *when)
 
 atomic_int g_sos_hot_trace = 0;
 
+void sos_hot_log(const char *p, size_t n)
+{
+    if (!p || !n || log_fd < 0) return;
+    char stamped[512];
+    const size_t s = log_stamp(stamped, 32);
+    if (s + n <= sizeof(stamped)) {
+        memcpy(stamped + s, p, n);
+        log_write(stamped, s + n);
+    } else {
+        log_write(p, n);
+    }
+}
+
+void sos_hot_flush(void)
+{
+    if (log_fd < 0) return;
+    rmutexLock(&log_io_lock);
+    log_drain_held();
+    fsync(log_fd);
+    rmutexUnlock(&log_io_lock);
+}
+
 static void line_flush(void)
 {
     bool driver_failed = false;
@@ -424,11 +446,11 @@ static void line_flush(void)
                 line_pending_len = 0;
                 return;
             }
-            if (!atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) &&
-                strstr(line_pending, "sharedassets4.assets.resS")) {
-                atomic_store_explicit(&g_sos_hot_trace, 1, memory_order_release);
-                fprintf(stderr, "HOT_TRACE: armed on sharedassets4.assets.resS\n");
-                fflush(stderr);
+            if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) < 2 &&
+                strstr(line_pending, "Forcing submitDone")) {
+                atomic_store_explicit(&g_sos_hot_trace, 2, memory_order_release);
+                const char msg[] = "HOT_TRACE2: armed on Forcing submitDone!\n";
+                sos_hot_log(msg, sizeof(msg) - 1);
             }
         }
         static int reported;
@@ -448,7 +470,6 @@ static void line_flush(void)
                 strstr(line_pending, "Error") || strstr(line_pending, "error") ||
                 strstr(line_pending, "[SCE]") || strstr(line_pending, "FAIL") ||
                 strstr(line_pending, "abort") || strstr(line_pending, "assert")) {
-                (void)write(fileno(stderr), line_pending, line_pending_len);
                 if (log_fd >= 0) {
                     rmutexLock(&log_io_lock);
                     log_drain_held();
@@ -588,17 +609,16 @@ static void report(const char *format, ...)
             }
         } else if (len > 0) {
             line[len] = 0;
-            if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) == 1 &&
-                strstr(line, "direct memory: 12 MiB")) {
+            if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) < 2 &&
+                (strstr(line, "direct memory: 2 MiB at 120") ||
+                 strstr(line, "direct memory: FAILED"))) {
                 atomic_store_explicit(&g_sos_hot_trace, 2, memory_order_release);
-                const char msg[] = "HOT_TRACE2: armed on 12 MiB direct memory!\n";
-                (void)write(fileno(stderr), msg, sizeof(msg) - 1);
+                const char msg[] = "HOT_TRACE2: armed on 2 MiB direct memory >= 1200 MiB!\n";
+                sos_hot_log(msg, sizeof(msg) - 1);
             }
             log_write(line, (size_t)len);
             if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) >= 2) {
-                (void)write(fileno(stderr), line, (size_t)len);
-                log_sync();
-                fsync(log_fd);
+                sos_hot_flush();
             }
         }
     }
