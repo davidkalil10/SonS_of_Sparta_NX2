@@ -283,6 +283,51 @@ static void ibinary(BbCpu *cpu, const BbInsn *in) {
                 r.w[h * 8 + 4 + i] = (uint16_t)(b.w[h * 8 + i * 2] + b.w[h * 8 + i * 2 + 1]);
             }
         break;
+    case M(PHADDSW): case M(VPHADDSW):
+        for (int h = 0; h < w / 16; ++h)
+            for (int i = 0; i < 4; ++i) {
+                r.sw[h * 8 + i] = sat16((int32_t)a.sw[h * 8 + i * 2] + (int32_t)a.sw[h * 8 + i * 2 + 1]);
+                r.sw[h * 8 + 4 + i] = sat16((int32_t)b.sw[h * 8 + i * 2] + (int32_t)b.sw[h * 8 + i * 2 + 1]);
+            }
+        break;
+    case M(PHSUBD): case M(VPHSUBD):
+        for (int h = 0; h < w / 16; ++h) {
+            r.d[h * 4 + 0] = a.d[h * 4] - a.d[h * 4 + 1]; r.d[h * 4 + 1] = a.d[h * 4 + 2] - a.d[h * 4 + 3];
+            r.d[h * 4 + 2] = b.d[h * 4] - b.d[h * 4 + 1]; r.d[h * 4 + 3] = b.d[h * 4 + 2] - b.d[h * 4 + 3];
+        }
+        break;
+    case M(PHSUBW): case M(VPHSUBW):
+        for (int h = 0; h < w / 16; ++h)
+            for (int i = 0; i < 4; ++i) {
+                r.w[h * 8 + i] = (uint16_t)(a.w[h * 8 + i * 2] - a.w[h * 8 + i * 2 + 1]);
+                r.w[h * 8 + 4 + i] = (uint16_t)(b.w[h * 8 + i * 2] - b.w[h * 8 + i * 2 + 1]);
+            }
+        break;
+    case M(PHSUBSW): case M(VPHSUBSW):
+        for (int h = 0; h < w / 16; ++h)
+            for (int i = 0; i < 4; ++i) {
+                r.sw[h * 8 + i] = sat16((int32_t)a.sw[h * 8 + i * 2] - (int32_t)a.sw[h * 8 + i * 2 + 1]);
+                r.sw[h * 8 + 4 + i] = sat16((int32_t)b.sw[h * 8 + i * 2] - (int32_t)b.sw[h * 8 + i * 2 + 1]);
+            }
+        break;
+    case M(PMADDUBSW): case M(VPMADDUBSW):
+        for (int i = 0; i < w / 2; ++i)
+            r.sw[i] = sat16((int32_t)a.b[i * 2] * (int32_t)b.sb[i * 2] +
+                            (int32_t)a.b[i * 2 + 1] * (int32_t)b.sb[i * 2 + 1]);
+        break;
+    case M(PMULHRSW): case M(VPMULHRSW):
+        for (int i = 0; i < w / 2; ++i)
+            r.sw[i] = (int16_t)(((((int32_t)a.sw[i] * (int32_t)b.sw[i]) >> 14) + 1) >> 1);
+        break;
+    case M(PSIGNB): case M(VPSIGNB):
+        LANES(int8_t, sb, b.sb[i] < 0 ? (int8_t)-(uint8_t)a.sb[i] : b.sb[i] == 0 ? 0 : a.sb[i]);
+        break;
+    case M(PSIGNW): case M(VPSIGNW):
+        LANES(int16_t, sw, b.sw[i] < 0 ? (int16_t)-(uint16_t)a.sw[i] : b.sw[i] == 0 ? 0 : a.sw[i]);
+        break;
+    case M(PSIGND): case M(VPSIGND):
+        LANES(int32_t, sd, b.sd[i] < 0 ? (int32_t)-(uint32_t)a.sd[i] : b.sd[i] == 0 ? 0 : a.sd[i]);
+        break;
     case M(PACKSSDW): case M(VPACKSSDW):
         for (int h = 0; h < w / 16; ++h)
             for (int i = 0; i < 4; ++i) {
@@ -367,7 +412,11 @@ static int is_ibinary(int m) {
     case M(PCMPEQD): case M(VPCMPEQD): case M(PCMPEQQ): case M(VPCMPEQQ): case M(PCMPGTB):
     case M(VPCMPGTB): case M(PCMPGTW): case M(VPCMPGTW): case M(PCMPGTD): case M(VPCMPGTD):
     case M(PCMPGTQ): case M(VPCMPGTQ): case M(PSADBW): case M(VPSADBW): case M(PHADDD):
-    case M(VPHADDD): case M(PHADDW): case M(VPHADDW): case M(PACKSSDW): case M(VPACKSSDW):
+    case M(VPHADDD): case M(PHADDW): case M(VPHADDW): case M(PHADDSW): case M(VPHADDSW):
+    case M(PHSUBD): case M(VPHSUBD): case M(PHSUBW): case M(VPHSUBW): case M(PHSUBSW):
+    case M(VPHSUBSW): case M(PMADDUBSW): case M(VPMADDUBSW): case M(PMULHRSW): case M(VPMULHRSW):
+    case M(PSIGNB): case M(VPSIGNB): case M(PSIGNW): case M(VPSIGNW): case M(PSIGND):
+    case M(VPSIGND): case M(PACKSSDW): case M(VPACKSSDW):
     case M(PACKUSDW): case M(VPACKUSDW): case M(PACKSSWB): case M(VPACKSSWB): case M(PACKUSWB):
     case M(VPACKUSWB): case M(PUNPCKLBW): case M(VPUNPCKLBW): case M(PUNPCKHBW):
     case M(VPUNPCKHBW): case M(PUNPCKLWD): case M(VPUNPCKLWD): case M(PUNPCKHWD):
@@ -676,14 +725,15 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         vwrite(cpu, in, o.dst, &r, width(in));
         return 1;
     }
-    case M(HADDPD): case M(VHADDPD): {
+    case M(HADDPD): case M(VHADDPD): case M(HSUBPD): case M(VHSUBPD): {
         const Ops o = ops3(in);
         const BbVec a = vread(cpu, in, o.s1), b = vread(cpu, in, o.s2);
         BbVec r;
         memset(&r, 0, sizeof(r));
+        const int sub = m == M(HSUBPD) || m == M(VHSUBPD);
         for (int h = 0; h < width(in) / 16; ++h) {
-            r.fd[h * 2] = a.fd[h * 2] + a.fd[h * 2 + 1];
-            r.fd[h * 2 + 1] = b.fd[h * 2] + b.fd[h * 2 + 1];
+            r.fd[h * 2] = sub ? a.fd[h * 2] - a.fd[h * 2 + 1] : a.fd[h * 2] + a.fd[h * 2 + 1];
+            r.fd[h * 2 + 1] = sub ? b.fd[h * 2] - b.fd[h * 2 + 1] : b.fd[h * 2] + b.fd[h * 2 + 1];
         }
         vwrite(cpu, in, o.dst, &r, width(in));
         return 1;
@@ -695,6 +745,68 @@ int bbcpu_exec_vec(BbCpu *cpu, const BbInsn *in) {
         memset(&r, 0, sizeof(r));
         for (int i = 0; i < width(in) / 4; ++i) r.f[i] = (i & 1) ? a.f[i] + b.f[i] : a.f[i] - b.f[i];
         vwrite(cpu, in, o.dst, &r, width(in));
+        return 1;
+    }
+    case M(ADDSUBPD): case M(VADDSUBPD): {
+        const Ops o = ops3(in);
+        const BbVec a = vread(cpu, in, o.s1), b = vread(cpu, in, o.s2);
+        BbVec r;
+        memset(&r, 0, sizeof(r));
+        for (int i = 0; i < width(in) / 8; ++i) r.fd[i] = (i & 1) ? a.fd[i] + b.fd[i] : a.fd[i] - b.fd[i];
+        vwrite(cpu, in, o.dst, &r, width(in));
+        return 1;
+    }
+    case M(PHMINPOSUW): case M(VPHMINPOSUW): {
+        const BbVec s = vread(cpu, in, &in->op[1]);
+        uint16_t min_val = s.w[0];
+        uint16_t min_idx = 0;
+        for (uint16_t i = 1; i < 8; ++i) {
+            if (s.w[i] < min_val) { min_val = s.w[i]; min_idx = i; }
+        }
+        BbVec r;
+        memset(&r, 0, sizeof(r));
+        r.w[0] = min_val;
+        r.w[1] = min_idx;
+        vwrite(cpu, in, &in->op[0], &r, 16);
+        return 1;
+    }
+    case M(MPSADBW): case M(VMPSADBW): {
+        const Ops o = ops3(in);
+        const BbVec a = vread(cpu, in, o.s1), b = vread(cpu, in, o.s2);
+        const uint8_t imm = (uint8_t)o.imm->disp;
+        BbVec r;
+        memset(&r, 0, sizeof(r));
+        for (int h = 0; h < width(in) / 16; ++h) {
+            const int src_off = ((imm >> (h * 3)) & 3) * 4;
+            const int dst_off = ((imm >> (h * 3 + 2)) & 1) * 4;
+            for (int i = 0; i < 8; ++i) {
+                uint16_t sum = 0;
+                for (int j = 0; j < 4; ++j)
+                    sum = (uint16_t)(sum + (uint16_t)abs((int)a.b[h * 16 + dst_off + i + j] - (int)b.b[h * 16 + src_off + j]));
+                r.w[h * 8 + i] = sum;
+            }
+        }
+        vwrite(cpu, in, o.dst, &r, width(in));
+        return 1;
+    }
+    case M(PCLMULQDQ): case M(VPCLMULQDQ): {
+        const Ops o = ops3(in);
+        const BbVec a = vread(cpu, in, o.s1), b = vread(cpu, in, o.s2);
+        const uint8_t imm = (uint8_t)o.imm->disp;
+        const uint64_t x = a.q[imm & 1];
+        const uint64_t y = b.q[(imm >> 4) & 1];
+        uint64_t lo = 0, hi = 0;
+        for (int i = 0; i < 64; ++i) {
+            if ((y >> i) & 1) {
+                lo ^= x << i;
+                if (i > 0) hi ^= x >> (64 - i);
+            }
+        }
+        BbVec r;
+        memset(&r, 0, sizeof(r));
+        r.q[0] = lo;
+        r.q[1] = hi;
+        vwrite(cpu, in, o.dst, &r, 16);
         return 1;
     }
     case M(DPPS): case M(VDPPS): {
