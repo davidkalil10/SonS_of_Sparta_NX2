@@ -1221,6 +1221,11 @@ static void guest_exit(void)
     exit(0);
 }
 
+static int is_deferred_plugin(const char *name)
+{
+    return name && !strcasecmp(name, "UnityNpToolkit2.prx");
+}
+
 static int enter_guest(const BbBoot *boot, uint8_t *image, BbGuestSpace *space,
                        BbSwitchThreadState *threads,
                        uint64_t *guest_result, char *error, size_t cap);
@@ -1363,6 +1368,11 @@ static int enter_guest_on_big_stack(const BbBoot *boot, uint8_t *image, BbGuestS
     return call.rc;
 }
 
+static int is_deferred_plugin(const char *name)
+{
+    return name && !strcasecmp(name, "UnityNpToolkit2.prx");
+}
+
 static int enter_guest(const BbBoot *boot, uint8_t *image, BbGuestSpace *space,
                        BbSwitchThreadState *threads,
                        uint64_t *guest_result, char *error, size_t cap)
@@ -1375,16 +1385,23 @@ static int enter_guest(const BbBoot *boot, uint8_t *image, BbGuestSpace *space,
     if (boot->linked && boot->init_env_is_ret) {
         for (size_t i = 0; i < boot->module_count; ++i) {
             const struct BbBootModule *module = &boot->modules[i];
+            if (is_deferred_plugin(module->name)) {
+                report("DEFER linked PS4 module %zu (%s) until sceKernelLoadStartModule\n",
+                       i, module->name);
+                continue;
+            }
             if (!in_load(boot, module->init, 1)) {
                 snprintf(error, cap, "linked module %zu initializer is not executable", i);
                 return -1;
             }
             const uint64_t args[3] = {0, 0, 0};
-            report("ENTER linked PS4 module %zu at image +0x%" PRIx64 "\n",
-                   i, module->init);
+            report("ENTER linked PS4 module %zu (%s) at image +0x%" PRIx64 "\n",
+                   i, module->name, module->init);
+            log_sync();
             const int value = (int)bb_switch_cpu_call((uintptr_t)image + module->init,
                                                        3, args);
-            report("RETURN linked module %zu = %d\n", i, value);
+            report("RETURN linked module %zu (%s) = %d\n", i, module->name, value);
+            log_sync();
             if (value) {
                 snprintf(error, cap, "linked PS4 module %zu initializer failed", i);
                 return -1;
@@ -1592,7 +1609,7 @@ int main(int argc, char **argv)
     if (log_file && log_route(STDERR_FILENO) < 0)
         report("WARN could not redirect interpreter diagnostics to %s\n", LOG_PATH);
     log_thread_start();
-    report("SonS_of_Sparta_NX2 Switch 2 bootrun\n");
+    report("Sons_of_Sparta_NX2 Switch 2 bootrun\n");
     setenv("BB_GAME_PROFILE", "none", 1);
     find_game_dir();
     report("Reads user-owned game at %s; PS4 imports are partially implemented.\n",
@@ -1965,7 +1982,9 @@ int main(int argc, char **argv)
         (size_t)stage.boot.eh_frame_hdr_size);
     for (size_t i = 0; i < stage.boot.module_count; ++i) {
         const struct BbBootModule *module = &stage.boot.modules[i];
-        bb_switch_hle_register_linked_module(&hle, (uintptr_t)image, module->name);
+        bb_switch_hle_register_linked_module(&hle, (uintptr_t)image, module->name,
+                                             module->init,
+                                             is_deferred_plugin(module->name) ? 0 : 1);
         bb_switch_hle_register_unwind_module(
             &hle, module->name, (uintptr_t)(image + module->base), (size_t)module->seg0_size,
             module->eh_frame_hdr ? (uintptr_t)(image + module->eh_frame_hdr) : 0,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// In-launcher GitHub Releases auto-updater (Beta / Official channels) for SonS_of_Sparta_NX2.
+// In-launcher GitHub Releases auto-updater (Beta / Official channels) for Sons_of_Sparta_NX2.
 #pragma once
 
 #include "bb_launcher.h"

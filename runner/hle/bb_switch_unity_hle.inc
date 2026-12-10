@@ -597,6 +597,8 @@ static int sos_getrusage(int who, void *usage)
 #define SOS_MAX_LINKED_MODULES 32
 typedef struct {
     char name[64];
+    uintptr_t init_addr;
+    int started;
 } SosLinkedModule;
 
 typedef struct {
@@ -688,13 +690,16 @@ static int32_t sos_get_module_info_for_unwind(uintptr_t addr, int32_t flags,
 }
 
 void bb_switch_hle_register_linked_module(BbSwitchHle *hle, uintptr_t image_base,
-                                          const char *name)
+                                          const char *name, uint64_t init_offset,
+                                          int started)
 {
     (void)hle;
     if (image_base) sos_linked_image_base = image_base;
     if (!name || sos_linked_module_count >= SOS_MAX_LINKED_MODULES) return;
-    snprintf(sos_linked_modules[sos_linked_module_count].name,
-             sizeof(sos_linked_modules[0].name), "%s", name);
+    SosLinkedModule *m = &sos_linked_modules[sos_linked_module_count];
+    snprintf(m->name, sizeof(m->name), "%s", name);
+    m->init_addr = (image_base && init_offset) ? (image_base + (uintptr_t)init_offset) : 0;
+    m->started = started;
     sos_linked_module_count++;
 }
 
@@ -806,7 +811,7 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
                                         const void *argp, uint32_t flags,
                                         const void *opt, int *res)
 {
-    (void)argp; (void)opt;
+    (void)opt;
     if (res) *res = 0;
     static unsigned hit_log = 0, miss_log = 0;
     if (!path) {
@@ -820,10 +825,29 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
     base = base ? base + 1 : path;
     for (size_t i = 0; i < sos_linked_module_count; ++i) {
         if (sos_strieq(base, sos_linked_modules[i].name)) {
+            if (!sos_linked_modules[i].started && sos_linked_modules[i].init_addr &&
+                active && active->guest_call) {
+                sos_linked_modules[i].started = 1;
+                static const uint32_t fallback_argp[4] = {0x10u, 0x200u, 0u, 0u};
+                const uint64_t call_args[3] = {
+                    argp ? (uint64_t)args : 16u,
+                    argp ? (uint64_t)(uintptr_t)argp : (uint64_t)(uintptr_t)fallback_argp,
+                    0u,
+                };
+                fprintf(stderr,
+                        "DYNLIB: deferred start %s(args=%zu, argp=%p) at %#lx\n",
+                        sos_linked_modules[i].name, args, argp,
+                        (unsigned long)sos_linked_modules[i].init_addr);
+                const int rc = (int)active->guest_call(sos_linked_modules[i].init_addr,
+                                                       3, call_args, active->opaque);
+                fprintf(stderr, "DYNLIB: deferred start %s -> %d\n",
+                        sos_linked_modules[i].name, rc);
+                if (res) *res = rc;
+            }
             if (++hit_log <= 64) {
                 fprintf(stderr,
-                        "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> handle %zu (pre-linked %s)\n",
-                        path, args, flags, i + 1, sos_linked_modules[i].name);
+                        "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, argp=%p, flags=%#x) -> handle %zu (pre-linked %s)\n",
+                        path, args, argp, flags, i + 1, sos_linked_modules[i].name);
             }
             return (int)(i + 1);
         }

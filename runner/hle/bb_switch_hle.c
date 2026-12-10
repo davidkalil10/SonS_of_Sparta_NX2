@@ -565,26 +565,40 @@ static uint64_t sos_sysmodule_loaded_mask = 0;
 static int sos_sysmodule_bit(uint16_t id)
 {
     switch (id) {
-    case 0x82: return 1;  /* SCE_SYSMODULE_SAVE_DATA */
-    case 0x8f: return 2;  /* SCE_SYSMODULE_SAVE_DATA_DIALOG */
-    case 0x95: return 3;  /* SCE_SYSMODULE_MESSAGE_DIALOG */
-    case 0x96: return 4;  /* SCE_SYSMODULE_IME_DIALOG */
-    case 0x99: return 5;  /* SCE_SYSMODULE_ERROR_DIALOG */
-    case 0xa9: return 6;  /* SCE_SYSMODULE_WEB_BROWSER_DIALOG */
-    case 0xaf: return 7;  /* SCE_SYSMODULE_NP_COMMERCE / dialog */
-    case 0xc9: return 8;  /* SCE_SYSMODULE_SIGNIN_DIALOG */
+    case 0x19: return 1;  /* SCE_SYSMODULE_NP_COMMERCE */
+    case 0x1c: return 2;  /* SCE_SYSMODULE_NP_AUTH */
+    case 0x1e: return 3;  /* SCE_SYSMODULE_NP_WEBAPI */
+    case 0x2c: return 4;  /* SCE_SYSMODULE_NP_TROPHY */
+    case 0x82: return 5;  /* SCE_SYSMODULE_SAVE_DATA */
+    case 0x8f: return 6;  /* SCE_SYSMODULE_SAVE_DATA_DIALOG */
+    case 0x95: return 7;  /* SCE_SYSMODULE_MESSAGE_DIALOG */
+    case 0x96: return 8;  /* SCE_SYSMODULE_IME_DIALOG */
     case 0x98: return 9;  /* SCE_SYSMODULE_NP_TROPHY */
-    case 0x9a: return 10; /* SCE_SYSMODULE_NP_SCORE_RANKING */
-    case 0x9b: return 11; /* SCE_SYSMODULE_NP_UTILITY */
-    case 0x9c: return 12; /* SCE_SYSMODULE_NP_TUS */
-    case 0xa0: return 13; /* SCE_SYSMODULE_NP_AUTH */
-    case 0xa1: return 14; /* SCE_SYSMODULE_NP_WEBAPI */
-    case 0xa3: return 15; /* SCE_SYSMODULE_NP_MATCHING2 */
-    case 0xa4: return 16; /* SCE_SYSMODULE_NP_PROFILE_DIALOG */
-    case 0xb0: return 17; /* SCE_SYSMODULE_INVITATION_DIALOG */
-    case 0xbc: return 18; /* SCE_SYSMODULE_AUDIO_3D */
-    case 0xd5: return 19; /* SCE_SYSMODULE_NP_TOOLKIT2 */
-    case 0x101: return 20;
+    case 0x99: return 10; /* SCE_SYSMODULE_ERROR_DIALOG */
+    case 0x9a: return 11; /* SCE_SYSMODULE_NP_SCORE_RANKING */
+    case 0x9b: return 12; /* SCE_SYSMODULE_NP_UTILITY */
+    case 0x9c: return 13; /* SCE_SYSMODULE_NP_TUS */
+    case 0x9d: return 14; /* SCE_SYSMODULE_NP_MATCHING2 */
+    case 0xa0: return 15; /* SCE_SYSMODULE_SAVE_DATA / NP_AUTH */
+    case 0xa1: return 16; /* SCE_SYSMODULE_NP_WEBAPI */
+    case 0xa2: return 17; /* SCE_SYSMODULE_NP_SCORE_RANKING */
+    case 0xa3: return 18; /* SCE_SYSMODULE_NP_MATCHING2 */
+    case 0xa4: return 19; /* SCE_SYSMODULE_MESSAGE_DIALOG / NP_PROFILE_DIALOG */
+    case 0xa7: return 20; /* SCE_SYSMODULE_AUDIO_3D */
+    case 0xa8: return 21; /* SCE_SYSMODULE_NP_UTILITY */
+    case 0xa9: return 22; /* SCE_SYSMODULE_WEB_BROWSER_DIALOG */
+    case 0xab: return 23; /* SCE_SYSMODULE_WEB_BROWSER_DIALOG */
+    case 0xac: return 24; /* SCE_SYSMODULE_ERROR_DIALOG */
+    case 0xad: return 25; /* SCE_SYSMODULE_NP_TUS */
+    case 0xaf: return 26; /* SCE_SYSMODULE_NP_COMMERCE */
+    case 0xb0: return 27; /* SCE_SYSMODULE_INVITATION_DIALOG */
+    case 0xb2: return 28; /* SCE_SYSMODULE_NP_PROFILE_DIALOG */
+    case 0xbc: return 29; /* SCE_SYSMODULE_AUDIO_3D */
+    case 0xc9: return 30; /* SCE_SYSMODULE_SIGNIN_DIALOG */
+    case 0xd5: return 31; /* SCE_SYSMODULE_NP_TOOLKIT2 */
+    case 0xe4: return 32; /* SCE_SYSMODULE_SIGNIN_DIALOG / NP_SNS */
+    case 0x101: return 33;
+    case 0x102: return 34; /* SCE_SYSMODULE_NP_TOOLKIT2 */
     default: return -1;
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// In-launcher GitHub Releases auto-updater (Beta / Official channels) for SonS_of_Sparta_NX2.
+// In-launcher GitHub Releases auto-updater (Beta / Official channels) for Sons_of_Sparta_NX2.
 // Downloads version.txt and sons-of-sparta-nx2.nro over HTTPS (mbedTLS + Switch 2 sockets),
 // validates the NRO0 header, replaces the installed NRO atomically, and relaunches via envSetNextLoad.
 #include "bb_launcher_updater.h"
@@ -24,7 +24,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#define UPDATER_REPO "davidkalil10/SonS_of_Sparta_NX2"
+#define UPDATER_REPO "davidkalil10/Sons_of_Sparta_NX2"
 #define UPDATER_NRO_PATH "sdmc:/switch/sons-of-sparta-nx2/sons-of-sparta-nx2.nro"
 #define UPDATER_TMP_PATH "sdmc:/switch/sons-of-sparta-nx2/sons-of-sparta-nx2.nro.tmp"
 
@@ -240,7 +240,7 @@ static int https_get(const char *initial_url, FILE *out_file, char *out_buf, siz
         int req_len = snprintf(req, sizeof(req),
                                "GET %s HTTP/1.1\r\n"
                                "Host: %s\r\n"
-                               "User-Agent: SonS_of_Sparta_NX2/%s\r\n"
+                               "User-Agent: Sons_of_Sparta_NX2/%s\r\n"
                                "Accept: */*\r\n"
                                "Connection: close\r\n\r\n",
                                path, host, g_current_ver[0] ? g_current_ver : "dev");
