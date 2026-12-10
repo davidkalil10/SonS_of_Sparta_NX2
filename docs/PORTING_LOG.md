@@ -208,8 +208,53 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - **Diálogos PS4 + Stubs Offline NpToolkit2/Audio3d (`runner/hle/bb_switch_unity_hle.inc`):** máquina de estados (`NONE` → `FINISHED`) para `MsgDialog`, `ErrorDialog`, `SaveDataDialog`, `SigninDialog`, `WebBrowserDialog`, além de todos os imports faltantes de `libfmod.prx`, `UnityNpToolkit2.prx` e `libSceNpToolkit2.prx`.
 - **Fim do gargalo de FPS (`runner/bootrun/source/main.c`, `bb_switch_unity_hle.inc`):** `hle_log()` agora só faz `fsync` em `STOP`/`FAIL` (restante drenado assincronamente a cada 50 ms) e logs de `DYNLIB` receberam rate-limit.
 
+---
+
+## 2026-12-10 — `0.1.0-beta.61` a `0.1.0-beta.77`: Vídeo Intro (`AvPlayer`), Layout de Memória 2×2 GiB e PRIMEIRO BOOT IN-GAME (Tela Título + Menu + Save + Dublagem + Cutscene Inicial)!
+
+### Plugins Unity, SaveData2, Net/NP e ABI de Relógio (`e00f95c` – `a2211c3`)
+- **Inicialização adiada de `UnityNpToolkit2.prx` (`e00f95c`):** o `module_start` do `UnityNpToolkit2.prx` passou a rodar apenas quando a Unity chama `sceKernelLoadStartModule` (depois do setup do `NpToolkit2`), eliminando falhas de ordem de inicialização. Atualizada também a grafia do repositório para `Sons_of_Sparta_NX2`.
+- **`SaveDataMount2` e `sceNetInitParam` (`e0877f9`, `d353faa`):** corrigido o cálculo de `span` em `SaveDataMount2`, roteado `sceNetInitParam` com auto-init de rede ao carregar `NpToolkit2`, persistido `bbcpu_fatal` em `sos-diagnostic.log` e corrigida a ABI de 5 argumentos de `sceKernelConvertUtcToLocaltime` / `sceKernelConvertLocaltimeToUtc` (`bbad3f9`), além de `sceAppContentDownloadDataGetAvailableSpaceKb` (`a2211c3`).
+
+### Desbloqueio do Vídeo de Introdução (`AvPlayer` + `VIDEODEC2`) (`c5a348c` – `9550651`)
+- Após o logo da Sony, o jogo congelava em tela preta porque `Unity PS4VideoMedia` carregava `SCE_SYSMODULE_AV_PLAYER` (`0xa5`) e `SCE_SYSMODULE_VIDEODEC2` (`0xcf`) e aguardava streams de vídeo no `AvPlayer`.
+- **Correção (`c5a348c`, `aab3f3b`, `9550651`):** habilitados os dois sysmodules e atualizado `runner/avplayer/bb_switch_avplayer.c` para reportar 1 stream sintético `1920×1080` com ciclo completo `PLAY → STOP`, fazendo a Unity encerrar o vídeo de introdução limpo e avançar para o carregamento das cenas principais (`level7`, `level8`).
+
+### Rebalanceamento de Memória para Janelas GPU Exatas de 2×2 GiB (`022d761`, `955bc8b`)
+- Ao carregar `sharedassets4.assets.resS` e `level7`/`level8`, o layout inicial sofria OOM ou cruzava fronteiras de janela de importação Vulkan.
+- **Correção (`955bc8b`):** layout calibrado em `runner/memory/guest_memory.h` e `runner/ps4mem/bb_switch_ps4mem.c` para:
+  - `BB_PS4MEM_LOW_BYTES = 384 MiB`
+  - `BB_PS4MEM_DIRECT_BYTES = 4096 MiB` (alinhado exatamente a 2 janelas GPU de 2 GiB)
+  - `BB_PS4MEM_FLEX_BYTES = 384 MiB`
+  - Total guest = `4864 MiB`, deixando `4142 MiB` para o heap host (~830–870 MiB livres durante gameplay + ~983 MiB livres na região `big-alloc`).
+
+### MARCO HISTÓRICO — `0.1.0-beta.77` (`61c7263`): TELA TÍTULO, MENU, SAVE, DUBLAGEM E CUTSCENE INICIAL NO SWITCH 2!
+- **Foto real registrada no hardware:** [docs/images/title-screen-switch2.jpg](images/title-screen-switch2.jpg) (**40 fps / 25.0 ms** na tela título `"GOD OF WAR: SONS OF SPARTA — PRESS ANY BUTTON TO START"`).
+- **Run 1 (`sos-diagnostic-129.log`, 292,24s — quase 5 minutos contínuos):**
+  - Avançou pelo logo da Sony e vídeo intro até a **Tela Título** e **Menu Principal**.
+  - Navegação de menu, início de **New Game** e gravação real de saves (`GOWSOSSAVE0/GoW_SoS0.dat` e `GOWSOSSAVE999/GoW_SoS999.dat` com `SUCCESS`).
+  - **Áudio FMOD + ATRAC9 (`AJM`) funcionando em tempo real** (`94 buffers/s, 100% of real time, 0 underruns` inclusive na porta 17 `PADSPK`), carregando e tocando os bancos `DialogueLOC_en-US`, `Laconia`, `River`, `Young K`, `UI` e `ControllerVibration`.
+  - Rodou toda a **cutscene de abertura** e só crashou na transição para o **primeiro combate** (`435.165` blocos JIT, `1592 MiB` de memória direta usada).
+- **Runs 2 e 3 (`sos-diagnostic-130.log` em 214s / `level8`, `sos-diagnostic.log` em 160s / `level7`):** o mesmo binário crashou em pontos diferentes durante carregamentos pesados, com ~830 MiB livres de heap e sem nenhum erro do driver Vulkan — provando que se tratava de uma **condição de corrida (race condition) multithread**, e não de OOM ou import faltante.
+- **Observação de clock no Switch 2:** fora do carregador, o console reduziu o clock efetivo da CPU de **1697 MHz para 848 MHz** (metade do desempenho), dobrando o tempo de boot.
+
+---
+
+## 2026-12-10 — `0.1.0-beta.78` a `0.1.0-beta.80`: Correção de Races de Concorrência, 60 FPS no Loading e Unificação do Log
+
+### `0.1.0-beta.78` (`33a4a6d`) — Correção de Use-After-Free em `SosSem`/`SosEventFlag` e Fim do Gargalo `HOT_TRACE2`
+- **`SosSem` e `SosEventFlag` (`runner/hle/bb_switch_unity_hle.inc`):** corrigida uma corrida crítica em que `sos_posix_sem_destroy()` liberava o slot do pool antes de destruir `pthread_mutex`/`pthread_cond` e `sos_posix_sem_init()` publicava o slot antes da inicialização — causando destruição de mutex/condvar ativos de outra thread sob carga de carregamento de cenas. Ambos os pools agora usam refcount atômico (`refs`), alocação round-robin e mutex/condvar permanentes sem `destroy`/`free` em uso, além de clamp contra overflow de `int64_t` em `sos_umtx_timeout_ns` e saída limpa em erros de `pthread_cond_timedwait`.
+- **Desempenho (`runner/bootrun/source/main.c`, `crash_report.c`, `runtime_ajm.c`):** removido o rastreador temporário `HOT_TRACE2` + `fsync()` por linha e o spam de `fflush(stderr)` no `AJM`. Resultado imediato nos testes da `beta.78`: boot ~25% mais rápido e loading subindo para **60.0 fps** mesmo a 848 MHz na bateria.
+
+### `0.1.0-beta.80` (`043901c`, `5c92561`) — Bug do `freopen("early-stderr.log")` e Rastreio do Boehm GC
+- **Causa descoberta para os crashes silenciosos sem `bbgpu FATAL:` nos logs:** um `freopen(BB_DIR "/early-stderr.log", "w", stderr)` remanescente do início do bring-up em `userAppInit()` (`runner/bootrun/source/main.c`) trocava `stderr` para um descritor `sdmc:` direto sem buffer (`_IONBF`) fora do `STDERR_FILENO` (fd 2). Com isso:
+  1. `log_route(STDERR_FILENO)` não interceptava `stderr`, fazendo 20+ threads escreverem concorrentemente e sem lock em `early-stderr.log` (corrompendo o arquivo com lixo binário em `beta.77` e `beta.78`).
+  2. O `fsync(2)` dentro de `last_words()` (`__wrap_abort`/`__wrap__exit`/`__wrap_svcBreak`) sincronizava o fd errado, perdendo mensagens fatais antes do encerramento do processo.
+- **Correção (`043901c`, `5c92561`):** removido `freopen("early-stderr.log")` e o antigo `boot_trace`, restaurando 100% do `stderr` para o ring buffer protegido de `sos-diagnostic.log` (com `fsync` automático em `bbgpu FATAL:`, `Process end:` e `STOP `).
+- **Instrumentação do Boehm GC (`GC_EXC:`):** adicionado log leve em `sceKernelInstallExceptionHandler` (`WkwEd3N7w0Y`) e `sceKernelRaiseException` (`il03nluKfMk`) para monitorar se o coletor de lixo sem suspensão de threads (`ESRCH`) é a origem de eventuais crashes restantes durante carregamento/transições de cena.
+
 ### Próximos Passos
-1. Testar `0.1.0-beta.60` no Switch 2 (verificar transição após o logo da Sony, aumento real de FPS e saída de áudio FMOD).
-2. Atualizar as strings internas remanescentes `SonS_of_Sparta_NX2` → `Sons_of_Sparta_NX2` no código C (`bb_launcher_updater.c/.h`, `main.c`) no próximo build de código.
-3. Adicionar screenshots reais do *Sons of Sparta* rodando no Switch 2 em `docs/screenshots/`.
-4. Limpar logs temporários de diagnóstico (`POST_GNM`, `KSEMA`, `EF`, `SCE_SEM`) assim que o menu/gameplay estiver estável.
+1. Validar estabilidade da **`0.1.0-beta.80`** no Switch 2 (boot → tela título → cutscene → primeiro combate) e inspecionar `sos-diagnostic.log` unificado caso algum crash ainda ocorra.
+2. Se os crashes em transições de cena persistirem e apontarem para o Boehm GC (`GC_EXC:`), implementar suspensão cooperativa real para `sceKernelRaiseException` (`GC_stop_world`) sobre as threads guest do `bbcpu`.
+3. Verificar gameplay completo (controles, áudio, saves, performance docked/carregador em 1702 MHz).
+4. Limpar logs temporários remanescentes (`MEMORY: blk/reg`, `SAVEDATA`, `GC_EXC`) após estabilização e avaliar recompilação AOT (`bbrecomp`).

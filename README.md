@@ -6,7 +6,7 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 
 ## Status
 
-**Active bring-up (Phase 5 — Title Screen, Menus, Audio, Saves & Opening Cutscene on Switch 2, `0.1.0-beta.78`)**
+**Active bring-up (Phase 5 — Title Screen, Menus, Audio, Saves & Opening Cutscene on Switch 2, `0.1.0-beta.80`)**
 
 <p align="center">
   <img src="docs/images/title-screen-switch2.jpg" alt="God of War: Sons of Sparta running on Nintendo Switch 2 (Title Screen at 40 fps)" width="760" />
@@ -30,11 +30,11 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 - [x] Unity Engine & IL2CPP startup (`boot.config`, `global-metadata.dat`, `globalgamemanagers`, worker threads)
 - [x] Vulkan 1.4 / OunceVK 1920×1080 display & first real rendered frames (**Sony Interactive Entertainment** logo)
 - [x] Pre-linking Unity native plugins (`Media/Plugins/*.prx`, `libSceNpToolkit2.prx`), FMOD/ATRAC9 audio, `SaveData2`, and async logging
-- [x] Advance past splash screens & intro video into the **Title Screen**, **Main Menu**, **SaveData**, **Voice Acting**, and **Opening Cutscene** (`0.1.0-beta.77`–`beta.78`)
-- [ ] In-game playable testing (combat stability, full audio/input verification, and performance tuning)
+- [x] Advance past splash screens & intro video into the **Title Screen**, **Main Menu**, **SaveData**, **Voice Acting**, and **Opening Cutscene** (`0.1.0-beta.77`–`beta.80`)
+- [ ] In-game playable testing (combat stability, Boehm GC stop-the-world if needed, full audio/input verification, and performance tuning)
 - [ ] Optional static AOT recompilation (`bbrecomp`) & debug log cleanup
 
-For the complete engineering journal, technical decisions, discoveries, and Run 1–48 history, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
+For the complete engineering journal, technical decisions, discoveries, and bring-up history through `0.1.0-beta.80`, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
 
 ## Architecture
 
