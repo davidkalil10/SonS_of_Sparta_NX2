@@ -6,14 +6,22 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 
 ## Status
 
-**Active bring-up (Phase 4 — First Real Visuals on Switch 2, `0.1.0-beta.60`)**
-- **First rendered frames on Switch 2 hardware:** *God of War: Sons of Sparta* (`CUSA57767`) boots through `eboot.bin`, Unity 2022 LTS, IL2CPP, and Vulkan 1.4 / OunceVK (NVK) with **zero crashes**, reaching and rendering the **Sony Interactive Entertainment** splash screen in 1920×1080!
+**Active bring-up (Phase 5 — Title Screen, Menus, Audio, Saves & Opening Cutscene on Switch 2, `0.1.0-beta.78`)**
+
+<p align="center">
+  <img src="docs/images/title-screen-switch2.jpg" alt="God of War: Sons of Sparta running on Nintendo Switch 2 (Title Screen at 40 fps)" width="760" />
+  <br />
+  <em>God of War: Sons of Sparta (<code>CUSA57767</code>) running on Nintendo Switch 2 hardware (Title Screen, 40 fps / 25.0 ms).</em>
+</p>
+
+- **Boots into the Title Screen, Main Menu, and Opening Cutscene on Switch 2 hardware:** *God of War: Sons of Sparta* (`CUSA57767`) runs through `eboot.bin`, Unity 2022 LTS, IL2CPP, and Vulkan 1.4 / OunceVK (NVK) past the Sony/studio intros and intro video into the full **Title Screen**, **Main Menu**, **New Game**, **SaveData** (`GOWSOSSAVE0` / `GOWSOSSAVE999`), **FMOD/ATRAC9 music & voice acting**, and the **opening cutscene**!
 - **All 12 PS4 modules pre-linked (`runtime_prepare.c`):** `libc.prx`, `libSceFios2.prx`, `PS4Util.prx`, `Il2cppUserAssemblies.prx`, `libSceNpToolkit2.prx`, plus all 7 Unity native plugins in `Media/Plugins/` (`libfmod.prx`, `libfmodstudio.prx`, `libresonanceaudio.prx`, `SaveData.prx`, `CommonDialog.prx`, `UnityNpToolkit2.prx`, `lib_burst_generated.prx`).
+- **Memory & GPU (`bb_switch_ps4mem.c` + OunceVK):** 4096 MiB direct memory + 384 MiB low + 384 MiB flex layout aligned to exact 2×2 GiB GPU windows (~830+ MiB free host heap), plus synthetic 1920×1080 `AvPlayer` stream handling for intro videos.
 - **CPU / JIT (`bbcpu` + kaiHEN):** x86-64 → ARM64 JIT running on Switch 2 with staging-window branch patching (`a64_w()` fix for `jp`/`jnp`), plus SSE4.1/SSE4.2/SSSE3/AVX1 vector instruction coverage (`(V)PCMP*STR*`, `VTESTPD`, `(V)PMOVSX/ZX*`, `(V)PHMINPOSUW`, etc.).
 - **OS / HLE (`runner/`):**
   - Automatic in-memory restoration of backport-patched PLT stubs (`scePthreadSem*`) in `Il2cppUserAssemblies.prx`.
-  - Suffix-agnostic PS4 NID matching (`bb_nid_eq`), dynamic module/symbol lookup (`sceKernelLoadStartModule` / `sceKernelDlsym`), real `PT_GNU_EH_FRAME` unwind tables (`sceKernelGetModuleInfoForUnwind`), FreeBSD/PS4 `_umtx_op` via Horizon futex, `mmap`/`munmap`, `EventFlags`, inline `sem_t`, and `scePthreadOnce`.
-  - Real FMOD audio output via `sceAudioOutOutputs` (`audren`), `SaveData2`, PS4 dialogs, offline `NpToolkit2`, `libScePad`/`libSceMove` stubs, and async non-blocking diagnostic logging.
+  - Suffix-agnostic PS4 NID matching (`bb_nid_eq`), dynamic module/symbol lookup (`sceKernelLoadStartModule` / `sceKernelDlsym`), real `PT_GNU_EH_FRAME` unwind tables (`sceKernelGetModuleInfoForUnwind`), FreeBSD/PS4 `_umtx_op` via Horizon futex, `mmap`/`munmap`, refcounted `EventFlags` & `SosSem` pools, and `scePthreadOnce`.
+  - Real FMOD/ATRAC9 audio output (`audren` + `AJM`), `SaveData2`, PS4 dialogs, offline `NpToolkit2`, `libScePad`/`libSceMove`, and async non-blocking diagnostic logging.
 - **Built-in GitHub OTA Auto-Updater** right in the Switch 2 launcher (**Update → Beta / Official** channels) with HTTPS download, `NRO0` validation, and `envSetNextLoad` relaunch.
 
 ### Progress Checklist
@@ -21,9 +29,9 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 - [x] Pre-linking core PS4 + IL2CPP PRXs (168+ MiB) & automatic PLT backport restoration
 - [x] Unity Engine & IL2CPP startup (`boot.config`, `global-metadata.dat`, `globalgamemanagers`, worker threads)
 - [x] Vulkan 1.4 / OunceVK 1920×1080 display & first real rendered frames (**Sony Interactive Entertainment** logo)
-- [x] Pre-linking Unity native plugins (`Media/Plugins/*.prx`, `libSceNpToolkit2.prx`), FMOD audio (`sceAudioOutOutputs`), `SaveData2`, and async logging (`0.1.0-beta.60`)
-- [ ] Advance past splash screens into the Title Screen & Main Menu
-- [ ] In-game playable testing, audio/input verification, and performance tuning
+- [x] Pre-linking Unity native plugins (`Media/Plugins/*.prx`, `libSceNpToolkit2.prx`), FMOD/ATRAC9 audio, `SaveData2`, and async logging
+- [x] Advance past splash screens & intro video into the **Title Screen**, **Main Menu**, **SaveData**, **Voice Acting**, and **Opening Cutscene** (`0.1.0-beta.77`–`beta.78`)
+- [ ] In-game playable testing (combat stability, full audio/input verification, and performance tuning)
 - [ ] Optional static AOT recompilation (`bbrecomp`) & debug log cleanup
 
 For the complete engineering journal, technical decisions, discoveries, and Run 1–48 history, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
