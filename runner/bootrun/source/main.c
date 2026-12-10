@@ -444,12 +444,11 @@ static void line_flush(void)
         if (line_pending_len < sizeof(line_pending)) {
             line_pending[line_pending_len] = 0;
             const int hot = atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed);
-            if (hot ||
+            if (hot >= 2 ||
                 strstr(line_pending, "Error") || strstr(line_pending, "error") ||
                 strstr(line_pending, "[SCE]") || strstr(line_pending, "FAIL") ||
                 strstr(line_pending, "abort") || strstr(line_pending, "assert")) {
-                fwrite(line_pending, 1, line_pending_len, stderr);
-                fflush(stderr);
+                (void)write(fileno(stderr), line_pending, line_pending_len);
                 if (log_fd >= 0) {
                     rmutexLock(&log_io_lock);
                     log_drain_held();
@@ -588,7 +587,19 @@ static void report(const char *format, ...)
                 log_write(line, sizeof(line) - 1);
             }
         } else if (len > 0) {
+            line[len] = 0;
+            if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) == 1 &&
+                strstr(line, "direct memory: 12 MiB")) {
+                atomic_store_explicit(&g_sos_hot_trace, 2, memory_order_release);
+                const char msg[] = "HOT_TRACE2: armed on 12 MiB direct memory!\n";
+                (void)write(fileno(stderr), msg, sizeof(msg) - 1);
+            }
             log_write(line, (size_t)len);
+            if (atomic_load_explicit(&g_sos_hot_trace, memory_order_relaxed) >= 2) {
+                (void)write(fileno(stderr), line, (size_t)len);
+                log_sync();
+                fsync(log_fd);
+            }
         }
     }
     if (console_thread) {
