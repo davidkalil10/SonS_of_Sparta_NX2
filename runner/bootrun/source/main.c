@@ -298,12 +298,13 @@ static void *log_thread_main(void *arg)
     return NULL;
 }
 
+static void report_exit(void);
 static void log_thread_start(void)
 {
     if (log_fd < 0) return;
     atomic_store(&log_thread_state, 1);
     if (pthread_create(&log_thread, NULL, log_thread_main, NULL)) atomic_store(&log_thread_state, 0);
-    else atexit(log_sync);
+    else atexit(report_exit);
 }
 
 static void log_thread_stop(void)
@@ -660,6 +661,15 @@ static void report_callers(const char *what)
 void bbcpu_fatal_log(const char *msg)
 {
     if (msg) report("%s", msg);
+    log_sync();
+}
+
+static void report_exit(void)
+{
+    report_callers("Process end: exit()");
+    bb_crash_report_where();
+    fflush(stderr);
+    fsync(fileno(stderr));
     log_sync();
 }
 

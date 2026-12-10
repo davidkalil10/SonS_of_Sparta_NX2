@@ -134,9 +134,15 @@ static int sos_pthread_getname(uintptr_t tid, char *out)
     return 0;
 }
 
-static int sos_convert_time(int64_t t, int64_t *out)
+static int sos_convert_time(int64_t t, int64_t *out, void *st, uint64_t *dst_sec)
 {
-    if (out) *out = t;
+    if (out) { *out = t; note_write(out, sizeof(*out)); }
+    if (st) {
+        struct { int64_t t; uint32_t west_sec; uint32_t dst_sec; } ts = { t, 0, 0 };
+        memcpy(st, &ts, sizeof(ts));
+        note_write(st, sizeof(ts));
+    }
+    if (dst_sec) { *dst_sec = 0; note_write(dst_sec, sizeof(*dst_sec)); }
     return 0;
 }
 

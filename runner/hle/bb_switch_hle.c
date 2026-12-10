@@ -620,6 +620,7 @@ static int32_t module_load(uint16_t id)
     int bit = sos_sysmodule_bit(id);
     if (bit >= 0) {
         sos_sysmodule_loaded_mask |= (1ULL << bit);
+        if (id == 0x102 || id == 0xd5) net_init();
         printf("HLE: Sysmodule: load %#x -> ok\n", (unsigned)id);
         return 0;
     }
