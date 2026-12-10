@@ -6,9 +6,9 @@
 #include <stdint.h>
 #include <switch.h>
 
-// 5552 MiB: low 512 + direct 4656 + flexible 384. The game's direct allocations reach 4631 MiB;
-// everything beyond that is left to the host heap, which the GPU driver grows into.
-#define BB_GUEST_COMPACT_BYTES (UINT64_C(5552) << 20)
+// 3456 MiB: low 512 + direct 2560 + flexible 384. Sons of Sparta (Unity 2D/2.5D) uses ~1 GiB
+// of direct memory; leaving 5.5 GiB to the host heap prevents OOM when Vulkan + JIT grow into it.
+#define BB_GUEST_COMPACT_BYTES (UINT64_C(3456) << 20)
 #define BB_GUEST_LOW_BYTES (UINT64_C(512) << 20)
 #define BB_GUEST_IOS_BASE UINT64_C(0x7000000000)
 

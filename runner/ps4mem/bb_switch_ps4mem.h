@@ -6,8 +6,9 @@
 #include <stdint.h>
 
 #define BB_PS4MEM_LOW_BYTES (UINT64_C(512) << 20)
-// The game's direct memory reaches 4631 MiB (see guest_memory.h).
-#define BB_PS4MEM_DIRECT_BYTES (UINT64_C(4656) << 20)
+// Sons of Sparta's direct memory reaches ~1 GiB; 2560 MiB leaves ample headroom while
+// freeing +2.1 GiB for the host heap / Vulkan VRAM (see guest_memory.h).
+#define BB_PS4MEM_DIRECT_BYTES (UINT64_C(2560) << 20)
 #define BB_PS4MEM_FLEX_BYTES (UINT64_C(384) << 20)
 
 typedef struct BbSwitchPs4Mem BbSwitchPs4Mem;
