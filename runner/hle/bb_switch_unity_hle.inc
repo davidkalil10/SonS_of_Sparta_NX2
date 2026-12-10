@@ -829,6 +829,14 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
     const char *bslash = strrchr(path, '\\');
     if (bslash && (!base || bslash > base)) base = bslash;
     base = base ? base + 1 : path;
+    if (sos_strieq(base, "SaveData.prx")) {
+        static unsigned sd_skip_log = 0;
+        if (++sd_skip_log <= 8) {
+            fprintf(stderr, "DYNLIB: bisect skipping SaveData.prx -> ENOENT\n");
+            fflush(stderr);
+        }
+        return (int)0x80020002u;
+    }
     for (size_t i = 0; i < sos_linked_module_count; ++i) {
         if (sos_strieq(base, sos_linked_modules[i].name)) {
             if (!sos_linked_modules[i].started && sos_linked_modules[i].init_addr &&
