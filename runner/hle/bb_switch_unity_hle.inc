@@ -1589,13 +1589,19 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "QwOO7vegnV8")) return (uintptr_t)sos_savedata_get_mem2;        // sceSaveDataGetSaveDataMemory2
     if (bb_nid_eq(name, "cduy9v4YmT4")) return (uintptr_t)sos_savedata_set_mem2;        // sceSaveDataSetSaveDataMemory2
     if (bb_nid_eq(name, "wiT9jeC7xPw")) return (uintptr_t)sos_savedata_sync_mem;        // sceSaveDataSyncSaveDataMemory
-    // AppContent TemporaryData & Addcont
+    // AppContent TemporaryData, DownloadData & Addcont
     if (bb_nid_eq(name, "buYbeLOGWmA")) return (uintptr_t)sos_appcontent_temp_mount2;   // sceAppContentTemporaryDataMount2
     if (bb_nid_eq(name, "bcolXMmp6qQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentTemporaryDataUnmount
     if (bb_nid_eq(name, "a5N7lAG0y2Q")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentTemporaryDataFormat
     if (bb_nid_eq(name, "SaKib2Ug0yI")) return (uintptr_t)sos_appcontent_temp_avail_kb; // sceAppContentTemporaryDataGetAvailableSpaceKb
+    if (bb_nid_eq(name, "Gl6w5i0JokY")) return (uintptr_t)sos_appcontent_temp_avail_kb; // sceAppContentDownloadDataGetAvailableSpaceKb
     if (bb_nid_eq(name, "VANhIWcqYak")) return (uintptr_t)sos_appcontent_addcont_mount; // sceAppContentAddcontMount
     if (bb_nid_eq(name, "3rHWaV-1KC4")) return (uintptr_t)sos_kernel_noop_ok;           // sceAppContentAddcontUnmount
+    // Extra libkernel / POSIX helpers
+    if (bb_nid_eq(name, "ca7v6Cxulzs")) return (uintptr_t)sos_kernel_noop_ok;           // sceKernelSetGPO
+    if (bb_nid_eq(name, "Tz4RNUCBbGI")) return (uintptr_t)sos_kernel_noop_ok;           // _sceKernelRtldThreadAtexitIncrement
+    if (bb_nid_eq(name, "8OnWXlgQlvo")) return (uintptr_t)sos_kernel_noop_ok;           // _sceKernelRtldThreadAtexitDecrement
+    if (bb_nid_eq(name, "NhpspxdjEKU")) return (uintptr_t)sos_nanosleep;                // _nanosleep
     // Additional SystemService helpers
     if (bb_nid_eq(name, "x1UB9bwDSOw")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceDisableMusicPlayer
     if (bb_nid_eq(name, "9kPCz7Or+1Y")) return (uintptr_t)sos_kernel_noop_ok;           // sceSystemServiceReenableMusicPlayer

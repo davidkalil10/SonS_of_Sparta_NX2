@@ -712,18 +712,12 @@ static int32_t thread_set_prio(GuestThread *t, int value)
 }
 static int32_t thread_set_affinity(GuestThread *t, uint64_t value)
 {
-    char buf[128];
-    int n = snprintf(buf, sizeof(buf), "THREAD: set_affinity enter t=%p val=%#llx\n",
-                     (void *)t, (unsigned long long)value);
-    if (n > 0) (void)write(2, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     GuestThread *f = find_thread(t);
     if (!f) return ERR(ESRCH);
     pthread_mutex_lock(&active->lock);
     f->attr.affinity = value;
     pthread_mutex_unlock(&active->lock);
     sched_changed(f);
-    n = snprintf(buf, sizeof(buf), "THREAD: set_affinity exit t=%p -> 0\n", (void *)t);
-    if (n > 0) (void)write(2, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     return 0;
 }
 static int32_t thread_get_affinity(GuestThread *t, uint64_t *out)
@@ -739,17 +733,11 @@ static int32_t thread_get_affinity(GuestThread *t, uint64_t *out)
 }
 static int32_t thread_rename(GuestThread *t, const char *name)
 {
-    char buf[160];
-    int n = snprintf(buf, sizeof(buf), "THREAD: rename enter t=%p name=%p\n",
-                     (void *)t, (const void *)name);
-    if (n > 0) (void)write(2, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     GuestThread *f = find_thread(t);
     if (!f) return ERR(ESRCH);
     if (!name) return ERR(EINVAL);
     char label[sizeof(f->name)] = {0};
     snprintf(label, sizeof(label), "%s", name);
-    n = snprintf(buf, sizeof(buf), "THREAD: rename t=%p label=\"%s\"\n", (void *)t, label);
-    if (n > 0) (void)write(2, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     if (label[0] != '\0') {
         pthread_mutex_lock(&active->lock);
         memcpy(f->name, label, sizeof(label));
@@ -759,8 +747,6 @@ static int32_t thread_rename(GuestThread *t, const char *name)
             if (bb_switch_sampler_register) bb_switch_sampler_register(label);
         }
     }
-    n = snprintf(buf, sizeof(buf), "THREAD: rename exit t=%p label=\"%s\" -> 0\n", (void *)t, label);
-    if (n > 0) (void)write(2, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     return 0;
 }
 static int32_t thread_equal(GuestThread *a, GuestThread *b) { return a == b; }
