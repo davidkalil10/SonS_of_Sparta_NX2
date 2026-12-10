@@ -6,7 +6,7 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 
 ## Status
 
-**Active bring-up (Phase 5 — Title Screen, Menus, Audio, Saves & Opening Cutscene on Switch 2, `0.1.0-beta.80`)**
+**First Playable Release (`v0.1.0`) — Boots In-Game on Switch 2!**
 
 <p align="center">
   <img src="docs/images/title-screen-switch2.jpg" alt="God of War: Sons of Sparta running on Nintendo Switch 2 (Title Screen at 40 fps)" width="760" />
@@ -14,7 +14,8 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
   <em>God of War: Sons of Sparta (<code>CUSA57767</code>) running on Nintendo Switch 2 hardware (Title Screen, 40 fps / 25.0 ms).</em>
 </p>
 
-- **Boots into the Title Screen, Main Menu, and Opening Cutscene on Switch 2 hardware:** *God of War: Sons of Sparta* (`CUSA57767`) runs through `eboot.bin`, Unity 2022 LTS, IL2CPP, and Vulkan 1.4 / OunceVK (NVK) past the Sony/studio intros and intro video into the full **Title Screen**, **Main Menu**, **New Game**, **SaveData** (`GOWSOSSAVE0` / `GOWSOSSAVE999`), **FMOD/ATRAC9 music & voice acting**, and the **opening cutscene**!
+- **Playable in-game on Nintendo Switch 2 hardware (`v0.1.0`):** *God of War: Sons of Sparta* (`CUSA57767`) boots cleanly through `eboot.bin`, Unity 2022 LTS, IL2CPP, and Vulkan 1.4 / OunceVK (NVK) past the Sony/studio intros and intro video into the **Title Screen**, **Main Menu**, **New Game**, **SaveData** (`GOWSOSSAVE0` / `GOWSOSSAVE999`), **FMOD/ATRAC9 music & voice acting**, the **opening cutscene**, and **active gameplay & combat**!
+- **Performance note:** Gameplay currently runs around ~25 FPS (title screen ~40 FPS, loading ~60 FPS) with JIT translation + unoptimized host overhead; performance tuning & optional static AOT recompilation (`bbrecomp`) are next. Running **docked or plugged into the charger** keeps the Switch 2 CPU at full 1702 MHz (unplugged battery throttling drops CPU throughput to ~850 MHz).
 - **All 12 PS4 modules pre-linked (`runtime_prepare.c`):** `libc.prx`, `libSceFios2.prx`, `PS4Util.prx`, `Il2cppUserAssemblies.prx`, `libSceNpToolkit2.prx`, plus all 7 Unity native plugins in `Media/Plugins/` (`libfmod.prx`, `libfmodstudio.prx`, `libresonanceaudio.prx`, `SaveData.prx`, `CommonDialog.prx`, `UnityNpToolkit2.prx`, `lib_burst_generated.prx`).
 - **Memory & GPU (`bb_switch_ps4mem.c` + OunceVK):** 4096 MiB direct memory + 384 MiB low + 384 MiB flex layout aligned to exact 2×2 GiB GPU windows (~830+ MiB free host heap), plus synthetic 1920×1080 `AvPlayer` stream handling for intro videos.
 - **CPU / JIT (`bbcpu` + kaiHEN):** x86-64 → ARM64 JIT running on Switch 2 with staging-window branch patching (`a64_w()` fix for `jp`/`jnp`), plus SSE4.1/SSE4.2/SSSE3/AVX1 vector instruction coverage (`(V)PCMP*STR*`, `VTESTPD`, `(V)PMOVSX/ZX*`, `(V)PHMINPOSUW`, etc.).
@@ -31,10 +32,11 @@ Experimental homebrew port/runner for **God of War: Sons of Sparta (PS4 — `CUS
 - [x] Vulkan 1.4 / OunceVK 1920×1080 display & first real rendered frames (**Sony Interactive Entertainment** logo)
 - [x] Pre-linking Unity native plugins (`Media/Plugins/*.prx`, `libSceNpToolkit2.prx`), FMOD/ATRAC9 audio, `SaveData2`, and async logging
 - [x] Advance past splash screens & intro video into the **Title Screen**, **Main Menu**, **SaveData**, **Voice Acting**, and **Opening Cutscene** (`0.1.0-beta.77`–`beta.80`)
-- [ ] In-game playable testing (combat stability, Boehm GC stop-the-world if needed, full audio/input verification, and performance tuning)
+- [x] First playable in-game milestone & combat stability (**`v0.1.0`** Official Release)
+- [ ] Performance optimization (targeting stable 60 FPS in-game), Boehm GC stop-the-world if needed, and Switch 2 launcher settings cleanup
 - [ ] Optional static AOT recompilation (`bbrecomp`) & debug log cleanup
 
-For the complete engineering journal, technical decisions, discoveries, and bring-up history through `0.1.0-beta.80`, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
+For the complete engineering journal, technical decisions, discoveries, and bring-up history through `v0.1.0`, see [docs/PORTING_LOG.md](docs/PORTING_LOG.md).
 
 ## Architecture
 

@@ -253,8 +253,12 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - **Correção (`043901c`, `5c92561`):** removido `freopen("early-stderr.log")` e o antigo `boot_trace`, restaurando 100% do `stderr` para o ring buffer protegido de `sos-diagnostic.log` (com `fsync` automático em `bbgpu FATAL:`, `Process end:` e `STOP `).
 - **Instrumentação do Boehm GC (`GC_EXC:`):** adicionado log leve em `sceKernelInstallExceptionHandler` (`WkwEd3N7w0Y`) e `sceKernelRaiseException` (`il03nluKfMk`) para monitorar se o coletor de lixo sem suspensão de threads (`ESRCH`) é a origem de eventuais crashes restantes durante carregamento/transições de cena.
 
+### MARCO HISTÓRICO — **`v0.1.0`** (Primeira Release Oficial Jogável!)
+- Testado no Nintendo Switch 2 com a base da `0.1.0-beta.80`: o jogo **bootou limpo, chegou in-game, passou pela cutscene e pelo primeiro combate sem crashar**, com gameplay estável (~25 FPS in-game, ~40 FPS na tela título, ~60 FPS no loading).
+- Publicada a primeira release oficial **`v0.1.0`** (disponível também no canal **Update → Official** do launcher no Switch 2).
+
 ### Próximos Passos
-1. Validar estabilidade da **`0.1.0-beta.80`** no Switch 2 (boot → tela título → cutscene → primeiro combate) e inspecionar `sos-diagnostic.log` unificado caso algum crash ainda ocorra.
-2. Se os crashes em transições de cena persistirem e apontarem para o Boehm GC (`GC_EXC:`), implementar suspensão cooperativa real para `sceKernelRaiseException` (`GC_stop_world`) sobre as threads guest do `bbcpu`.
-3. Verificar gameplay completo (controles, áudio, saves, performance docked/carregador em 1702 MHz).
-4. Limpar logs temporários remanescentes (`MEMORY: blk/reg`, `SAVEDATA`, `GC_EXC`) após estabilização e avaliar recompilação AOT (`bbrecomp`).
+1. Otimização de desempenho para elevar o FPS in-game (~25 FPS → 60 FPS): investigar gargalos de CPU/host calls em gameplay (`SAMPLE` / `CPU`), perfilar configurações herdadas do `bloodborne-ounce` no `config.ini` e limpar opções não aplicáveis ao *Sons of Sparta*.
+2. Avaliar recompilação estática AOT (`bbrecomp`) para eliminar overhead do JIT em gameplay.
+3. Monitorar `GC_EXC:` em sessões longas e implementar suspensão cooperativa para `sceKernelRaiseException` (`GC_stop_world`) caso surja instabilidade após muitas transições de cena.
+4. Limpar logs temporários remanescentes (`MEMORY: blk/reg`, `SAVEDATA`, `GC_EXC`).

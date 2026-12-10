@@ -109,6 +109,7 @@ jobs:
           name: Sons of Sparta NX2 ${{ github.ref_name }}
           prerelease: false
           make_latest: true
+          generate_release_notes: true
           files: |
             build/sons-of-sparta-nx2.nro
             build/version.txt
