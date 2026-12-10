@@ -5,10 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BB_PS4MEM_LOW_BYTES (UINT64_C(512) << 20)
-// Sons of Sparta's direct memory reaches ~1 GiB; 2560 MiB leaves ample headroom while
-// freeing +2.1 GiB for the host heap / Vulkan VRAM (see guest_memory.h).
-#define BB_PS4MEM_DIRECT_BYTES (UINT64_C(2560) << 20)
+#define BB_PS4MEM_LOW_BYTES (UINT64_C(384) << 20)
+// Two full 2 GiB GPU windows (4096 MiB): window 0 holds Unity's type-0 direct allocations
+// (~1 GiB) and window 1 holds its single 1920 MiB type-3 GPU heap without crossing a boundary.
+#define BB_PS4MEM_DIRECT_BYTES (UINT64_C(4096) << 20)
 #define BB_PS4MEM_FLEX_BYTES (UINT64_C(384) << 20)
 
 typedef struct BbSwitchPs4Mem BbSwitchPs4Mem;

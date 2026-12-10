@@ -6,10 +6,11 @@
 #include <stdint.h>
 #include <switch.h>
 
-// 3456 MiB: low 512 + direct 2560 + flexible 384. Sons of Sparta (Unity 2D/2.5D) uses ~1 GiB
-// of direct memory; leaving 5.5 GiB to the host heap prevents OOM when Vulkan + JIT grow into it.
-#define BB_GUEST_COMPACT_BYTES (UINT64_C(3456) << 20)
-#define BB_GUEST_LOW_BYTES (UINT64_C(512) << 20)
+// 4864 MiB: low 384 + direct 4096 (2x 2 GiB GPU windows so Unity's 1920 MiB GPU heap fits
+// cleanly in window 1 without crossing a boundary) + flexible 384. Leaves 4142 MiB (+688 MiB
+// over Bloodborne's 3454 MiB) to the host heap / Vulkan VRAM.
+#define BB_GUEST_COMPACT_BYTES (UINT64_C(4864) << 20)
+#define BB_GUEST_LOW_BYTES (UINT64_C(384) << 20)
 #define BB_GUEST_IOS_BASE UINT64_C(0x7000000000)
 
 typedef struct {
