@@ -1,6 +1,6 @@
 # Porting Log — God of War: Sons of Sparta (PS4) → Nintendo Switch 2
 
-Registro técnico contínuo de decisões, descobertas, erros, acertos e próximos passos do projeto `SonS_of_Sparta_NX2`.
+Registro técnico contínuo de decisões, descobertas, erros, acertos e próximos passos do projeto `Sons_of_Sparta_NX2`.
 
 ---
 
@@ -113,7 +113,7 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
   - **Ação feita:** Implementado `scePthreadOnce` real em `runner/hle/bb_switch_unity_hle.inc` invocando o callback x86-64 do guest via `bb_switch_cpu_call(init_routine, 0, NULL)` com proteção thread-safe (`pthread_mutex_t` + `pthread_cond_t` + estados `0/1/2` do FreeBSD/PS4), além de `mpxAdqW7dKY` (`libkernel_cpumode_platform`).
 
 ### Infraestrutura — Auto-Updater GitHub no Launcher (Canais Beta e Official)
-- Repositório `davidkalil10/SonS_of_Sparta_NX2` tornado público para permitir downloads diretos de GitHub Releases sem token.
+- Repositório `davidkalil10/Sons_of_Sparta_NX2` tornado público para permitir downloads diretos de GitHub Releases sem token.
 - Criados `runner/launcher/bb_launcher_updater.h` e `runner/launcher/bb_launcher_updater.c`:
   - Substitui a aba `Online` do Bloodborne por **`Update`** no launcher (título rebrandado para **`Sons of Sparta NX2`**).
   - Suporta seleção de canal (**Beta** → tag `beta` / **Official** → `latest`), salva em `config.ini` (`update_channel`).
@@ -125,11 +125,6 @@ Registro técnico contínuo de decisões, descobertas, erros, acertos e próximo
 
 - **Erro 4 (Auto-Updater: `Could not replace NRO on SD card`):** O download HTTPS (18,4 MB) + validação `NRO0` funcionaram de primeira, mas o Horizon OS mantém um handle aberto no `.nro` em execução enquanto `romfsInit()` está montado, impedindo `remove`/`rename`.
   - **Correção:** Adicionado `romfsExit()` antes de substituir `sons-of-sparta-nx2.nro` em `runner/launcher/bb_launcher_updater.c`.
-
-### Próximos passos
-1. Validar build no GitHub Actions com essas correções.
-2. Montar a pasta final `CUSA57767/` (base A0100 + update A0101 5.05) para copiar ao SD do Switch 2.
-3. Fazer o primeiro boot real no Switch 2 e inspecionar `logs/sos-diagnostic.log` (principalmente chamadas a `sceKernelLoadStartModule` para `libfmod.prx` / plugins Unity e eventuais NIDs faltantes de `libkernel`/`libScePosix`/`libkernel_unity`).
 
 
 ---
@@ -173,4 +168,48 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - `RuntimeInitializeOnLoads.json`, `ScriptingAssemblies.json` e `globalgamemanagers` abertos e lidos!
 - **`sceVideoOutOpen` + `RegisterBuffers` (3 buffers 1920×1080 `A8R8G8B8Srgb`) + `sceVideoOutSubmitFlip` + `present: queue present` (`Loading screen: ended at the game's first frame`)** executados no Vulkan 1.4 / NVK!
 - `scePadInit` e `sceGnmGetTheTessellationFactorRingBufferBaseAddress` concluídos, seguido de um fault nativo ainda sem dump porque `crash_report.c` apontava para `/switch/bloodborne-ounce/logs/`.
-- Corrigido o caminho do crash dump para `/switch/sons-of-sparta-nx2/logs/sos-fault-NNN.txt` e atualizado o autor NACP para **David Kalil**.
+- Corrigido o caminho do crash dump para `/switch/sons-of-sparta-nx2/logs/sos-fault-NNN.txt` e atualizado o autor NACP para **David Kalil** (`4188294`), além do ícone homebrew original 256×256 (`release/icon.jpg`, `bfde5ea`).
+
+---
+
+## 2026-12-09 / 2026-12-10 — Runs 29–48: Caça ao Crash Pós-GNM, `bbcpu` JIT/SIMD e Primeiro Render Real!
+
+### Descoberta Crítica no `bbcpu` ARM64 JIT (`3366b74`)
+- Após o primeiro frame GNM (Run 28), o jogo fechava silenciosamente logo depois que o contador de FPS aparecia na tela.
+- Usando rastreamento de blocos JIT + modo interpretador seletivo (`fa98a5a`, `02f0b29`, `699b10a`, `1454fd8`), isolamos o crash exato no emissor ARM64 do `bbcpu`:
+  - **Bug:** o patching de desvio condicional `jp`/`jnp` gravava diretamente no ponteiro RX em vez de passar pela janela de escrita `a64_w()` usada no mapeamento RO do kaiHEN no Switch 2 — disparando um data abort instantâneo assim que o Unity compilava um bloco com `jp`/`jnp`.
+  - **Correção (`3366b74`):** corrigido o patch de `jp`/`jnp` em `runner/bbcpu` para escrever via `a64_w()`.
+
+### Instruções x86-64 Vetoriais (SSSE3 / SSE4.1 / AVX1) no `bbcpu`
+- Com o JIT estabilizado, a Unity 2022 LTS / IL2CPP passou a exercitar instruções SIMD que ainda não existiam no interpretador vetorial (`runner/bbcpu/src/cpu/interp_vec.c`):
+  - `VTESTPD` (`3c4564d`)
+  - `(V)PMOVSXBQ/WQ` e `(V)PMOVZXBQ/WQ` (`7cd9b82`)
+  - `(V)PHMINPOSUW` e varredura completa das instruções SSSE3 / SSE4.1 / AVX1 restantes (`ef6a066`)
+
+### Novos Subsistemas HLE de Kernel / Runtime / Periféricos (Runs 37–47)
+- **`libSceRtc` (`8c0f5a6`):** exportado `sceRtcGetCurrentTick` (`18B2NS1y9UU`) e demais helpers de relógio.
+- **FreeBSD/PS4 `_umtx_op` (`66f8360`):** implementado `04AjkP0jO9U` sobre futex nativo do Horizon OS (usado pelo `libc.prx` / Unity C++ runtime).
+- **`pthread_testcancel` (`f451198`):** exportados `pthread_testcancel` (`nYBrkGDqxh8`), `scePthreadTestcancel` e `yield`.
+- **Unwind real via `PT_GNU_EH_FRAME` (`1e9aefe`):** `sceKernelGetModuleInfoForUnwind` agora preenche os endereços reais das tabelas `PT_GNU_EH_FRAME` dos módulos linkados, permitindo que exceções C++ do IL2CPP / Unity façam stack unwind limpo sem abortar.
+- **Periféricos, Save e NP (`cc768c6`, `4fe930b`, `5de7b7e`):** `scePadRead`, `scePadSetLightBar` e helpers de `libScePad`, stubs de `libSceMove` e periféricos opcionais PS4 da Unity, `sceNpGetAccountIdA`, `SaveDataMemory2`, `AppContent`, `SystemService` e `AvPlayer` Ex.
+
+### MARCO HISTÓRICO — Run 48 (`0.1.0-beta.59`, `ef6a066`): Primeiro Render Visual Real no Switch 2!
+- O jogo inicializou **sem nenhum crash** e renderizou o logo real da **Sony Interactive Entertainment** em 1920×1080 via **Vulkan 1.4 / OunceVK (NVK)**!
+- Depois do logo, o jogo ficou em tela preta mantendo ~15 FPS contínuos. A análise do `sos-diagnostic.log` revelou **duas causas exatas**:
+  1. **Plugins nativos Unity não pré-linkados:** após carregar `level1`/`sharedassets1`, a Unity tentou abrir `Media/Plugins/UnityNpToolkit2.prx`, `libfmod.prx`, `libfmodstudio.prx`, `libresonanceaudio.prx`, `SaveData.prx`, `CommonDialog.prx` e `lib_burst_generated.prx` via `sceKernelLoadStartModule` — todos retornavam `ENOENT` em loop por frame.
+     - **Descoberta:** o próprio dump do jogo traz `sce_module/libSceNpToolkit2.prx` (830 KiB, 2727 exports), que resolve **todos os 418 imports** de `libSceNpToolkit2` do `UnityNpToolkit2.prx` nativamente quando pré-linkado antes dele!
+  2. **Gargalo de `fsync` síncrono (15 FPS):** `hle_log()` em `main.c` chamava `fsync(log_fd)` no cartão SD em **toda** linha de log HLE, e `sos_kernel_load_start_module`/`sos_kernel_dlsym` logavam a cada chamada — consumindo **88–93% da CPU** só em `fsync` no SD enquanto o jogo + Vulkan consumiam apenas **~7%** de um único núcleo!
+
+### Correções Aplicadas na `0.1.0-beta.60` (`51ca183`)
+- **Pré-linkagem completa dos 12 PRXs (`runner/runtime/src/runtime_prepare.c`):** adicionados `sce_module/libSceNpToolkit2.prx` e todos os 7 PRXs de `Media/Plugins/` em ordem de dependência.
+- **Módulos TLS 8 → 32 (`runner/hle/bb_switch_hle.h`, `bb_switch_hle.c`):** expandido `tls[]` e `tls_blocks[]` para comportar todos os 12 módulos pré-linkados com `PT_TLS`.
+- **Áudio FMOD real (`runner/audio/bb_switch_audio.c`):** implementado `sceAudioOutOutputs` (`w3PdaSTSwGE`) sobre `audio_output` (`audren` do Switch 2).
+- **SaveData2 & Sysmodule (`runner/file/bb_switch_savedata.inc`, `runner/hle/bb_switch_hle.c`):** implementado `sceSaveDataInitialize3`, `sceSaveDataMount2`, `GetMountInfo`, `GetParam`, `LoadIcon`, `UmountWithBackup`, `GetProgress`, `CheckBackupData`; `libSceSysmodule` aceitando os módulos de diálogo/save/NP/audio3d; `libSceNetCtlForNpToolkit` ligado ao `netctl`.
+- **Diálogos PS4 + Stubs Offline NpToolkit2/Audio3d (`runner/hle/bb_switch_unity_hle.inc`):** máquina de estados (`NONE` → `FINISHED`) para `MsgDialog`, `ErrorDialog`, `SaveDataDialog`, `SigninDialog`, `WebBrowserDialog`, além de todos os imports faltantes de `libfmod.prx`, `UnityNpToolkit2.prx` e `libSceNpToolkit2.prx`.
+- **Fim do gargalo de FPS (`runner/bootrun/source/main.c`, `bb_switch_unity_hle.inc`):** `hle_log()` agora só faz `fsync` em `STOP`/`FAIL` (restante drenado assincronamente a cada 50 ms) e logs de `DYNLIB` receberam rate-limit.
+
+### Próximos Passos
+1. Testar `0.1.0-beta.60` no Switch 2 (verificar transição após o logo da Sony, aumento real de FPS e saída de áudio FMOD).
+2. Atualizar as strings internas remanescentes `SonS_of_Sparta_NX2` → `Sons_of_Sparta_NX2` no código C (`bb_launcher_updater.c/.h`, `main.c`) no próximo build de código.
+3. Adicionar screenshots reais do *Sons of Sparta* rodando no Switch 2 em `docs/screenshots/`.
+4. Limpar logs temporários de diagnóstico (`POST_GNM`, `KSEMA`, `EF`, `SCE_SEM`) assim que o menu/gameplay estiver estável.
