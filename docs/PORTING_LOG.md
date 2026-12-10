@@ -257,8 +257,27 @@ No Run 12, **todos os 4 módulos linkados (`libc.prx`, `libSceFios2.prx`, `PS4Ut
 - Testado no Nintendo Switch 2 com a base da `0.1.0-beta.80`: o jogo **bootou limpo, chegou in-game, passou pela cutscene e pelo primeiro combate sem crashar**, com gameplay estável (~25 FPS in-game, ~40 FPS na tela título, ~60 FPS no loading).
 - Publicada a primeira release oficial **`v0.1.0`** (disponível também no canal **Update → Official** do launcher no Switch 2).
 
+---
+
+## 2026-12-10 — **`v0.1.1`** (`d947acf`): Correção do Crash no Menu (`-`) e Emulação do Touchpad do PS4 via Touchscreen do Switch 2
+
+### Causa do crash ao apertar `-` in-game (13,5 min de gameplay na `v0.1.0`)
+- Graças à unificação do `stderr` da `v0.1.0`, o crash ao apertar `-` foi capturado exatamente no log (`sos-diagnostic.log` em `[809.006]`):
+  - `Compiling fs shader 0x436245da7f6741c2 (permutation)`
+  - `export.cpp:25 NumberFormatCompressed: Unreachable code! Unimplemented compressed export format 1` → `_Exit(23)`.
+- Ao abrir o menu/mapa do touchpad, a Unity compilou uma permutação do shader com instrução `EXP COMPR=1` enquanto `SPI_SHADER_COL_FORMAT` estava em `R_32 (1)` (comum em passes de máscara/UI de 1 canal).
+- **Correção (`renderer/shadps4/shader_recompiler/frontend/translate/export.cpp`):**
+  - `NumberFormatCompressed()` passou a fazer fallback seguro para o formato 2×16 correspondente ao `num_format` do buffer (`Float`/`Unorm`/`Snorm`/`Uint`/`Sint`) em vez de abortar com `UNREACHABLE_MSG`.
+  - `MaskFromExportFormat()` e `ExportDepth()` também receberam tratamento seguro contra formatos mistos ou `Zero`.
+
+### Suporte à Barrinha Touch do DualShock 4 via Tela Touch do Switch 2
+- Implementado em `runner/pad/bb_switch_pad.h`, `runner/pad/bb_switch_pad.c` e `runner/pad/bb_switch_pad_switch.c`:
+  - `hidInitializeTouchScreen()` + `hidGetTouchScreenStates()` lendo até **2 dedos simultâneos** da tela touch do Switch 2 (`1280×720`) e mapeando para o touchpad do DualShock 4 (`1920×943`) com IDs estáveis por dedo (`1..126`) para suportar toques, swipes e gestos.
+  - **`-` (Minus)** continua acionando o clique do touchpad (`BB_PS4_BUTTON_TOUCHPAD`); sem dedo na tela clica no lado esquerdo `(480, 471)`, e com dedo na tela usa a posição exata do toque (permitindo clique esquerdo ou direito).
+  - Testado e confirmado no Switch 2 (`0.1.0-beta.83`) — bug do `-` resolvido! Publicada a release oficial **`v0.1.1`**.
+
 ### Próximos Passos
-1. Otimização de desempenho para elevar o FPS in-game (~25 FPS → 60 FPS): investigar gargalos de CPU/host calls em gameplay (`SAMPLE` / `CPU`), perfilar configurações herdadas do `bloodborne-ounce` no `config.ini` e limpar opções não aplicáveis ao *Sons of Sparta*.
-2. Avaliar recompilação estática AOT (`bbrecomp`) para eliminar overhead do JIT em gameplay.
+1. Otimização de desempenho para elevar o FPS in-game (~20–25 FPS → 60 FPS): no log da `v0.1.0`, o gargalo confirmado foi `CPU main: 98%` com apenas `3%` em chamadas de host (95% código x86-64 → ARM64 via JIT puro).
+2. Avaliar recompilação estática AOT (`bbrecomp`) para eliminar o overhead do JIT em gameplay, e limpar opções herdadas do Bloodborne no launcher/`config.ini`.
 3. Monitorar `GC_EXC:` em sessões longas e implementar suspensão cooperativa para `sceKernelRaiseException` (`GC_stop_world`) caso surja instabilidade após muitas transições de cena.
 4. Limpar logs temporários remanescentes (`MEMORY: blk/reg`, `SAVEDATA`, `GC_EXC`).
