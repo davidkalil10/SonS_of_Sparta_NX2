@@ -9,7 +9,9 @@
 
 namespace Shader::Gcn {
 
-static AmdGpu::NumberFormat NumberFormatCompressed(AmdGpu::ShaderExportFormat export_format) {
+static AmdGpu::NumberFormat NumberFormatCompressed(
+    AmdGpu::ShaderExportFormat export_format,
+    AmdGpu::NumberFormat fallback = AmdGpu::NumberFormat::Float) {
     switch (export_format) {
     case AmdGpu::ShaderExportFormat::ABGR_FP16:
         return AmdGpu::NumberFormat::Float;
@@ -21,14 +23,35 @@ static AmdGpu::NumberFormat NumberFormatCompressed(AmdGpu::ShaderExportFormat ex
         return AmdGpu::NumberFormat::Uint;
     case AmdGpu::ShaderExportFormat::ABGR_SINT16:
         return AmdGpu::NumberFormat::Sint;
-    default:
-        UNREACHABLE_MSG("Unimplemented compressed export format {}",
-                        static_cast<u32>(export_format));
+    default: {
+        // Unity/PS4 can leave SPI_SHADER_COL_FORMAT at an uncompressed format (e.g. R_32)
+        // while executing a shader whose EXP instruction has COMPR=1 (packed 2x16 VGPRs),
+        // notably on 1-channel or masked UI render passes. Fall back to a valid 2x16 format
+        // matching the target's number class instead of aborting.
+        AmdGpu::NumberFormat resolved = AmdGpu::NumberFormat::Float;
+        switch (fallback) {
+        case AmdGpu::NumberFormat::Unorm:
+        case AmdGpu::NumberFormat::Snorm:
+        case AmdGpu::NumberFormat::Uint:
+        case AmdGpu::NumberFormat::Sint:
+            resolved = fallback;
+            break;
+        default:
+            resolved = AmdGpu::NumberFormat::Float;
+            break;
+        }
+        LOG_WARNING(Render_Vulkan,
+                    "Compressed export with non-compressed format {}, using fallback {}",
+                    static_cast<u32>(export_format), static_cast<u32>(resolved));
+        return resolved;
+    }
     }
 }
 
 static u32 MaskFromExportFormat(u8 mask, AmdGpu::ShaderExportFormat export_format) {
     switch (export_format) {
+    case AmdGpu::ShaderExportFormat::Zero:
+        return 0;
     case AmdGpu::ShaderExportFormat::R_32:
         // Red only
         return mask & 1;
@@ -41,9 +64,20 @@ static u32 MaskFromExportFormat(u8 mask, AmdGpu::ShaderExportFormat export_forma
     case AmdGpu::ShaderExportFormat::ABGR_32:
         // All components
         return mask;
+    case AmdGpu::ShaderExportFormat::ABGR_FP16:
+    case AmdGpu::ShaderExportFormat::ABGR_UNORM16:
+    case AmdGpu::ShaderExportFormat::ABGR_SNORM16:
+    case AmdGpu::ShaderExportFormat::ABGR_UINT16:
+    case AmdGpu::ShaderExportFormat::ABGR_SINT16:
+        LOG_WARNING(Render_Vulkan,
+                    "Uncompressed export with compressed format {}, keeping full mask {:#x}",
+                    static_cast<u32>(export_format), mask);
+        return mask;
     default:
-        UNREACHABLE_MSG("Unimplemented uncompressed export format {}",
-                        static_cast<u32>(export_format));
+        LOG_WARNING(Render_Vulkan,
+                    "Unimplemented uncompressed export format {}, keeping full mask {:#x}",
+                    static_cast<u32>(export_format), mask);
+        return mask;
     }
 }
 
@@ -67,7 +101,8 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
     std::array<IR::F32, 4> components{};
     if (exp.compr) {
         // Components are float16 packed into a VGPR
-        const auto num_format = NumberFormatCompressed(color_buffer.export_format);
+        const auto num_format =
+            NumberFormatCompressed(color_buffer.export_format, color_buffer.num_format);
         // Export R, G
         if (exp.en & 1) {
             const IR::Value unpacked_value =
@@ -120,7 +155,7 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
 
 void Translator::ExportDepth(const GcnInst& inst) {
     const auto& exp = inst.control.exp;
-    if (exp.en == 0) {
+    if (runtime_info.hw.fs.z_export_format == AmdGpu::ShaderExportFormat::Zero || exp.en == 0) {
         // No export
         return;
     }

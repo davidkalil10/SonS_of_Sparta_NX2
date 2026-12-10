@@ -122,8 +122,18 @@ void bb_switch_pad_map(const BbSwitchPadInput *input, uint8_t connected_count,
     out->left_y = stick_axis(input->left_y, 1);
     out->right_x = stick_axis(input->right_x, 0);
     out->right_y = stick_axis(input->right_y, 1);
-    if (b & BB_SWITCH_MINUS) {
-        // Minus is a virtual left touchpad click for the gesture menu.
+    if (input->touch_count > 0) {
+        const uint8_t count = input->touch_count > 2 ? 2 : input->touch_count;
+        out->touch_count = count;
+        for (uint8_t i = 0; i < count; ++i) {
+            out->touches[i] = (BbSwitchPadTouch){
+                .x = input->touch_x[i],
+                .y = input->touch_y[i],
+                .id = input->touch_id[i],
+            };
+        }
+    } else if (b & BB_SWITCH_MINUS) {
+        // Minus is a virtual left touchpad click when no touchscreen finger is active.
         out->touch_count = 1;
         out->touches[0] = (BbSwitchPadTouch){.x=480, .y=471};
     }
@@ -151,7 +161,7 @@ static void note_touch(BbSwitchPadData *data)
         active->touch_since = data->timestamp;
     }
     active->was_touch_down = 1;
-    data->touches[0].id = active->touch_id;
+    if (!data->touches[0].id) data->touches[0].id = active->touch_id;
     data->touch_held_time = (uint32_t)(data->timestamp - active->touch_since);
 }
 

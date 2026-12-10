@@ -34,6 +34,9 @@ typedef struct {
     int32_t left_x, left_y, right_x, right_y; // HID units: -32768..32767, +Y up.
     uint8_t l2, r2; // Optional analog triggers; digital ZL/ZR force 255.
     uint8_t connected;
+    uint8_t touch_count; // 0..2 active touchscreen fingers mapped to DS4 touchpad.
+    uint16_t touch_x[2], touch_y[2]; // DS4 touchpad coordinates: 0..1919, 0..942.
+    uint8_t touch_id[2]; // 1..127 per-finger ID (0 = assign virtual ID in note_touch).
     uint64_t timestamp_us; // Monotonic host time.
 } BbSwitchPadInput;
 

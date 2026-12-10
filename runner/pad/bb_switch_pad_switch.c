@@ -139,6 +139,20 @@ static int32_t switch_poll(BbSwitchPadInput *out, void *opaque)
     out->left_y = left.y;
     out->right_x = right.x;
     out->right_y = right.y;
+    HidTouchScreenState touch = {0};
+    if (hidGetTouchScreenStates(&touch, 1) > 0 && touch.count > 0) {
+        const int32_t count = touch.count > 2 ? 2 : touch.count;
+        out->touch_count = (uint8_t)count;
+        for (int32_t i = 0; i < count; ++i) {
+            uint32_t tx = touch.touches[i].x;
+            uint32_t ty = touch.touches[i].y;
+            if (tx > 1279) tx = 1279;
+            if (ty > 719) ty = 719;
+            out->touch_x[i] = (uint16_t)((tx * 1919u) / 1279u);
+            out->touch_y[i] = (uint16_t)((ty * 942u) / 719u);
+            out->touch_id[i] = (uint8_t)((touch.touches[i].finger_id % 126u) + 1u);
+        }
+    }
     return 0;
 }
 
@@ -216,5 +230,6 @@ int bb_switch_pad_init_switch(BbSwitchPad *pad)
     memset(&backend, 0, sizeof(backend));
     padConfigureInput(1, HidNpadStyleSet_NpadFullCtrl);
     padInitializeDefault(&backend.pad);
+    hidInitializeTouchScreen();
     return bb_switch_pad_init(pad, switch_poll, switch_rumble, &backend);
 }
