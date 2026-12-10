@@ -110,7 +110,22 @@ static const char *sos_kernel_get_sandbox_word(void)
 }
 
 static int sos_kernel_noop_ok(void) { return 0; }
-static int sos_kernel_raise_exception(void) { return (int)0x80020003u; } /* SCE_KERNEL_ERROR_ESRCH */
+static int sos_kernel_install_exception_handler(int signum, uintptr_t handler)
+{
+    fprintf(stderr, "GC_EXC: InstallExceptionHandler(sig=%d, handler=%#" PRIxPTR ")\n",
+            signum, handler);
+    return 0;
+}
+static int sos_kernel_raise_exception(uintptr_t thread, int signum)
+{
+    static uint32_t raise_count = 0;
+    uint32_t c = __atomic_add_fetch(&raise_count, 1, __ATOMIC_RELAXED);
+    if (c <= 10 || (c % 50) == 0) {
+        fprintf(stderr, "GC_EXC: RaiseException #%u (thread=%#" PRIxPTR ", sig=%d) -> ESRCH\n",
+                c, thread, signum);
+    }
+    return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
+}
 static int sos_getpid(void) { return 1; }
 static uintptr_t sos_signal_stub(int sig, uintptr_t handler) { (void)sig; (void)handler; return 0; }
 
@@ -1527,7 +1542,7 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "vSMAm3cxYTY")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMprotect
     if (bb_nid_eq(name, "3k6kx-zOOSQ")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMlock
     if (bb_nid_eq(name, "xQIIfJ860sk")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelMunlock
-    if (bb_nid_eq(name, "WkwEd3N7w0Y")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelInstallExceptionHandler
+    if (bb_nid_eq(name, "WkwEd3N7w0Y")) return (uintptr_t)sos_kernel_install_exception_handler; // sceKernelInstallExceptionHandler
     if (bb_nid_eq(name, "Qhv5ARAoOEc")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelRemoveExceptionHandler
     if (bb_nid_eq(name, "il03nluKfMk")) return (uintptr_t)sos_kernel_raise_exception; // sceKernelRaiseException
     if (bb_nid_eq(name, "Wl2o5hOVZdw")) return (uintptr_t)sos_kernel_noop_ok; // sceKernelPrintBacktraceWithModuleInfo

@@ -424,16 +424,25 @@ static void line_flush(void)
             }
         }
         static int reported;
-        if (!__atomic_load_n(&reported, __ATOMIC_RELAXED) && line_pending_len < sizeof(line_pending)) {
+        if (line_pending_len < sizeof(line_pending)) {
             line_pending[line_pending_len] = 0;
-            if (strstr(line_pending, "native: completion join failed") ||
-                strstr(line_pending, "primary arena is poisoned") ||
-                strstr(line_pending, "native: context failed")) {
+            if (!__atomic_load_n(&reported, __ATOMIC_RELAXED) &&
+                (strstr(line_pending, "native: completion join failed") ||
+                 strstr(line_pending, "primary arena is poisoned") ||
+                 strstr(line_pending, "native: context failed"))) {
                 driver_failed = !__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED);
             }
         }
+        bool fatal_line = driver_failed;
+        if (!fatal_line && line_pending_len < sizeof(line_pending)) {
+            if (strstr(line_pending, "bbgpu FATAL:") ||
+                strstr(line_pending, "Process end:") ||
+                strstr(line_pending, "STOP ")) {
+                fatal_line = true;
+            }
+        }
         log_write(line_pending, line_pending_len);
-        if (driver_failed && log_fd >= 0) {
+        if (fatal_line && log_fd >= 0) {
             rmutexLock(&log_io_lock);
             log_drain_held();
             fsync(log_fd);
@@ -1572,31 +1581,12 @@ void userAppInit(void)
     // (after userAppInit, before main) and calls std::filesystem::create_directory
     // on BB_GPU_USER_DIR (defaulting to sdmc:/switch/bloodborne-ounce/user).
     setenv("BB_GPU_USER_DIR", BB_DIR "/user", 1);
-    if (freopen(BB_DIR "/early-stderr.log", "w", stderr))
-        setvbuf(stderr, NULL, _IONBF, 0);
     signal(SIGABRT, early_abort_handler);
-    const BbGuestHeapInfo *h = bb_guest_heap_info();
-    char buf[256];
-    snprintf(buf, sizeof(buf),
-             "userAppInit: status=%u override=%zu MiB alloc=%zu MiB guest=%zu MiB code=%p",
-             (unsigned)h->status, h->override_bytes >> 20,
-             h->allocator_bytes >> 20, h->guest_bytes >> 20, (const void *)__code_start);
-    boot_trace(buf);
-}
-
-__attribute__((constructor(102))) static void trace_after_region(void)
-{
-    boot_trace("ctor(102): after region_reserve");
-}
-
-__attribute__((constructor)) static void trace_default_ctor(void)
-{
-    boot_trace("ctor(default): reached");
 }
 
 int main(int argc, char **argv)
 {
-    boot_trace("main: entered");
+    (void)boot_trace;
     // This NRO's path, for the relaunch; "launcher" when it relaunched itself from the game
     // (+ and - held), so the launcher shows even with launcher = off.
     if (argc > 0 && argv && argv[0] && strlen(argv[0]) < sizeof(self_path))
