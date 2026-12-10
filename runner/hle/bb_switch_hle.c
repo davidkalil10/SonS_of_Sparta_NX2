@@ -48,7 +48,7 @@ static pthread_mutex_t np_policy_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t net_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint32_t next_guard_owner = 1;
 static _Thread_local uint32_t guard_owner;
-static _Thread_local void *tls_blocks[8];
+static _Thread_local void *tls_blocks[32];
 static const void *ctype_tables[3];
 static void note_write(void *destination, size_t bytes);
 
@@ -126,7 +126,7 @@ int bb_switch_hle_set_module_tls(BbSwitchHle *hle, unsigned module,
                                  const void *data, uint64_t filesz,
                                  uint64_t memsz)
 {
-    if (!hle || hle != active || module < 2 || module >= 8 ||
+    if (!hle || hle != active || module < 2 || module >= 32 ||
         !data || filesz > memsz || memsz > (256u << 20) ||
         hle->tls[module].data) return -1;
     hle->tls[module] = (BbSwitchHleTlsModule){data, filesz, memsz};
@@ -561,6 +561,33 @@ static int32_t system_hide_splash(void)
 // imports.
 #define SYSMODULE_IME_DIALOG 0x96
 static uint32_t ime_module_refs;
+static uint64_t sos_sysmodule_loaded_mask = 0;
+static int sos_sysmodule_bit(uint16_t id)
+{
+    switch (id) {
+    case 0x82: return 1;  /* SCE_SYSMODULE_SAVE_DATA */
+    case 0x8f: return 2;  /* SCE_SYSMODULE_SAVE_DATA_DIALOG */
+    case 0x95: return 3;  /* SCE_SYSMODULE_MESSAGE_DIALOG */
+    case 0x96: return 4;  /* SCE_SYSMODULE_IME_DIALOG */
+    case 0x99: return 5;  /* SCE_SYSMODULE_ERROR_DIALOG */
+    case 0xa9: return 6;  /* SCE_SYSMODULE_WEB_BROWSER_DIALOG */
+    case 0xaf: return 7;  /* SCE_SYSMODULE_NP_COMMERCE / dialog */
+    case 0xc9: return 8;  /* SCE_SYSMODULE_SIGNIN_DIALOG */
+    case 0x98: return 9;  /* SCE_SYSMODULE_NP_TROPHY */
+    case 0x9a: return 10; /* SCE_SYSMODULE_NP_SCORE_RANKING */
+    case 0x9b: return 11; /* SCE_SYSMODULE_NP_UTILITY */
+    case 0x9c: return 12; /* SCE_SYSMODULE_NP_TUS */
+    case 0xa0: return 13; /* SCE_SYSMODULE_NP_AUTH */
+    case 0xa1: return 14; /* SCE_SYSMODULE_NP_WEBAPI */
+    case 0xa3: return 15; /* SCE_SYSMODULE_NP_MATCHING2 */
+    case 0xa4: return 16; /* SCE_SYSMODULE_NP_PROFILE_DIALOG */
+    case 0xb0: return 17; /* SCE_SYSMODULE_INVITATION_DIALOG */
+    case 0xbc: return 18; /* SCE_SYSMODULE_AUDIO_3D */
+    case 0xd5: return 19; /* SCE_SYSMODULE_NP_TOOLKIT2 */
+    case 0x101: return 20;
+    default: return -1;
+    }
+}
 static int32_t module_load(uint16_t id)
 {
     if (!id) return CONTENT_INVALID_ID;
@@ -569,14 +596,21 @@ static int32_t module_load(uint16_t id)
         printf("HLE: Sysmodule: load %#x (IME dialog) -> ok\n", (unsigned)id);
         return 0;
     }
-    if (id != 0xb4 || !active->content_configured) {
-        printf("HLE: Sysmodule: load %#x -> unsupported\n", (unsigned)id);
-        return CONTENT_UNSUPPORTED;
+    if (id == 0xb4) {
+        if (!active->content_configured) return CONTENT_UNSUPPORTED;
+        if (active->content_refs == UINT32_MAX)
+            stop("STOP AppContent reference overflow\n", 21);
+        ++active->content_refs;
+        return 0;
     }
-    if (active->content_refs == UINT32_MAX)
-        stop("STOP AppContent reference overflow\n", 21);
-    ++active->content_refs;
-    return 0;
+    int bit = sos_sysmodule_bit(id);
+    if (bit >= 0) {
+        sos_sysmodule_loaded_mask |= (1ULL << bit);
+        printf("HLE: Sysmodule: load %#x -> ok\n", (unsigned)id);
+        return 0;
+    }
+    printf("HLE: Sysmodule: load %#x -> unsupported\n", (unsigned)id);
+    return CONTENT_UNSUPPORTED;
 }
 
 static int32_t module_loaded(uint16_t id)
@@ -584,7 +618,12 @@ static int32_t module_loaded(uint16_t id)
     if (!id) return CONTENT_INVALID_ID;
     if (id == SYSMODULE_IME_DIALOG)
         return __atomic_load_n(&ime_module_refs, __ATOMIC_RELAXED) ? 0 : CONTENT_NOT_LOADED;
-    return id == 0xb4 && active->content_refs ? 0 : CONTENT_NOT_LOADED;
+    if (id == 0xb4)
+        return active->content_refs ? 0 : CONTENT_NOT_LOADED;
+    int bit = sos_sysmodule_bit(id);
+    if (bit >= 0)
+        return (sos_sysmodule_loaded_mask & (1ULL << bit)) ? 0 : CONTENT_NOT_LOADED;
+    return CONTENT_NOT_LOADED;
 }
 
 static int32_t module_unload(uint16_t id)
@@ -595,8 +634,16 @@ static int32_t module_unload(uint16_t id)
         __atomic_sub_fetch(&ime_module_refs, 1, __ATOMIC_RELAXED);
         return 0;
     }
-    --active->content_refs;
-    if (!active->content_refs) active->content_initialized = 0;
+    if (id == 0xb4) {
+        --active->content_refs;
+        if (!active->content_refs) active->content_initialized = 0;
+        return 0;
+    }
+    int bit = sos_sysmodule_bit(id);
+    if (bit >= 0) {
+        sos_sysmodule_loaded_mask &= ~(1ULL << bit);
+        return 0;
+    }
     return 0;
 }
 
@@ -995,7 +1042,7 @@ static double guest_sin_quadrant(double x, unsigned quadrant)
 
 static void *guest_tls_get_addr(const uint64_t *index)
 {
-    if (!index || index[0] < 2 || index[0] >= 8 ||
+    if (!index || index[0] < 2 || index[0] >= 32 ||
         !active->tls[index[0]].data ||
         index[1] >= active->tls[index[0]].memsz)
         stop("STOP unsupported TLS module or offset\n", 21);
@@ -1165,6 +1212,9 @@ uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
     EXPORT("Mqp3lJ+sjy4#P#Q", np_matching_term);
     EXPORT("UJ+Z7Q+4ck0#J#K", netctl_register_callback);
     EXPORT("Rqm2OnZMCz0#J#K", netctl_unregister_callback);
+    EXPORT("wIsKy+TfeLs", netctl_register_callback);
+    EXPORT("2oUqKR5odGc", netctl_unregister_callback);
+    EXPORT("u5oqtlIP+Fw", netctl_check_callback);
     EXPORT("uBPlr0lbuiI#J#K", netctl_get_state);
     EXPORT("VfRSmPmj8Q8#R#S", np_register_state_callback);
     EXPORT("mjjTXh+NHWY#R#S", np_unregister_state_callback);

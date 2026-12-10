@@ -804,8 +804,16 @@ int bb_boot_link(const char *game_dir, BbBoot *boot, char *error, size_t error_s
     static const char *const MODULES[] = {
         "sce_module/libc.prx",
         "sce_module/libSceFios2.prx",
+        "sce_module/libSceNpToolkit2.prx",
         "Media/Modules/PS4Util.prx",
         "Media/Modules/Il2cppUserAssemblies.prx",
+        "Media/Plugins/libfmod.prx",
+        "Media/Plugins/libfmodstudio.prx",
+        "Media/Plugins/libresonanceaudio.prx",
+        "Media/Plugins/SaveData.prx",
+        "Media/Plugins/CommonDialog.prx",
+        "Media/Plugins/UnityNpToolkit2.prx",
+        "Media/Plugins/lib_burst_generated.prx",
     };
     char path[4096];
     snprintf(path, sizeof(path), "%s/eboot.bin", game_dir);

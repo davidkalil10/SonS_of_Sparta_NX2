@@ -808,9 +808,10 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
 {
     (void)argp; (void)opt;
     if (res) *res = 0;
-    char msg[320];
+    static unsigned hit_log = 0, miss_log = 0;
     if (!path) {
-        diagnostic("DYNLIB: sceKernelLoadStartModule(NULL) -> EINVAL\n");
+        if (++miss_log <= 32)
+            fprintf(stderr, "DYNLIB: sceKernelLoadStartModule(NULL) -> EINVAL\n");
         return (int)0x80020016u;
     }
     const char *base = strrchr(path, '/');
@@ -819,28 +820,30 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
     base = base ? base + 1 : path;
     for (size_t i = 0; i < sos_linked_module_count; ++i) {
         if (sos_strieq(base, sos_linked_modules[i].name)) {
-            snprintf(msg, sizeof(msg),
-                     "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> handle %zu (pre-linked %s)\n",
-                     path, args, flags, i + 1, sos_linked_modules[i].name);
-            diagnostic(msg);
+            if (++hit_log <= 64) {
+                fprintf(stderr,
+                        "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> handle %zu (pre-linked %s)\n",
+                        path, args, flags, i + 1, sos_linked_modules[i].name);
+            }
             return (int)(i + 1);
         }
     }
-    snprintf(msg, sizeof(msg),
-             "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> ENOENT\n",
-             path, args, flags);
-    diagnostic(msg);
+    if (++miss_log <= 32) {
+        fprintf(stderr,
+                "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> ENOENT\n",
+                path, args, flags);
+    }
     return (int)0x80020002u; /* SCE_KERNEL_ERROR_ENOENT */
 }
 
 static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
 {
-    char msg[320];
+    static unsigned hit_log = 0, miss_log = 0;
     if (!symbol || !addrp || handle <= 0 || (size_t)handle > sos_linked_module_count) {
-        snprintf(msg, sizeof(msg),
-                 "DYNLIB: sceKernelDlsym(h=%d, sym=%s) -> EINVAL\n",
-                 handle, symbol ? symbol : "(null)");
-        diagnostic(msg);
+        if (++miss_log <= 32) {
+            fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d, sym=%s) -> EINVAL\n",
+                    handle, symbol ? symbol : "(null)");
+        }
         return (int)0x80020016u;
     }
     char nid[12];
@@ -853,18 +856,18 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
             (symlen == 11 && memcmp(sos_linked_exports[i].nid, symbol, 11) == 0)) {
             void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
             *addrp = addr;
-            snprintf(msg, sizeof(msg),
-                     "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
-                     handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
-            diagnostic(msg);
+            if (++hit_log <= 64) {
+                fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
+                        handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
+            }
             return 0;
         }
     }
     *addrp = NULL;
-    snprintf(msg, sizeof(msg),
-             "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> NOT FOUND\n",
-             handle, sos_linked_modules[mod_idx].name, symbol, nid);
-    diagnostic(msg);
+    if (++miss_log <= 32) {
+        fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> NOT FOUND\n",
+                handle, sos_linked_modules[mod_idx].name, symbol, nid);
+    }
     return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
 }
 
@@ -874,9 +877,9 @@ static int sos_kernel_stop_unload_module(int handle, size_t args,
 {
     (void)args; (void)argp; (void)flags; (void)opt;
     if (res) *res = 0;
-    char msg[160];
-    snprintf(msg, sizeof(msg), "DYNLIB: sceKernelStopUnloadModule(h=%d) -> 0\n", handle);
-    diagnostic(msg);
+    static unsigned unload_log = 0;
+    if (++unload_log <= 16)
+        fprintf(stderr, "DYNLIB: sceKernelStopUnloadModule(h=%d) -> 0\n", handle);
     return 0;
 }
 
@@ -1057,12 +1060,6 @@ static void sos_savemem_flush_locked(uint32_t slot)
         fwrite(sos_savemem_slots[slot].data, 1, sos_savemem_slots[slot].size, f);
         fclose(f);
     }
-}
-
-static int32_t sos_savedata_init3(const void *param)
-{
-    (void)param;
-    return 0;
 }
 
 static int32_t sos_savedata_setup_mem2(const SosSaveMemSetup2 *setup, SosSaveMemSetupResult *result)
@@ -1284,6 +1281,109 @@ static int32_t sos_audioin_open_err(void) { return (int32_t)0x80260103; } // POR
 static int32_t sos_audioin_silent(void) { return 1; }
 static int32_t sos_hmd_no_device(void) { return (int32_t)0x80c60004; } // NOT_FOUND / unavailable
 static int32_t sos_dialog_status_none(void) { return 0; } // NONE
+static int32_t sos_dialog_status_finished(void) { return 3; } // FINISHED
+
+// Stateful CommonDialog / SaveDataDialog / ErrorDialog / MsgDialog / SigninDialog stubs
+// Open -> FINISHED (3), Close/Term -> NONE (0), GetResult -> OK (0) / buttonId OK (1)
+static int32_t sos_msgdlg_status = 0;
+static int32_t sos_errdlg_status = 0;
+static int32_t sos_savedlg_status = 0;
+static int32_t sos_signindlg_status = 0;
+static int32_t sos_webdlg_status = 0;
+
+static int32_t sos_msgdlg_open(const void *p) { (void)p; sos_msgdlg_status = 3; return 0; }
+static int32_t sos_msgdlg_close(void) { sos_msgdlg_status = 0; return 0; }
+static int32_t sos_msgdlg_status_get(void) { return sos_msgdlg_status; }
+static int32_t sos_msgdlg_result(void *out)
+{
+    if (out) {
+        int32_t r[10] = {0, 0, 1, 0}; // mode=0, result=OK, buttonId=OK
+        memcpy(out, r, sizeof(r));
+        note_write(out, sizeof(r));
+    }
+    return 0;
+}
+
+static int32_t sos_errdlg_open(const void *p) { (void)p; sos_errdlg_status = 3; return 0; }
+static int32_t sos_errdlg_term(void) { sos_errdlg_status = 0; return 0; }
+static int32_t sos_errdlg_status_get(void) { return sos_errdlg_status; }
+
+static int32_t sos_savedlg_open(const void *p) { (void)p; sos_savedlg_status = 3; return 0; }
+static int32_t sos_savedlg_close(void) { sos_savedlg_status = 0; return 0; }
+static int32_t sos_savedlg_status_get(void) { return sos_savedlg_status; }
+static int32_t sos_savedlg_result(void *out)
+{
+    if (out) {
+        memset(out, 0, 64);
+        note_write(out, 64);
+    }
+    return 0;
+}
+static int32_t sos_savedlg_ready(void) { return 0; }
+
+static int32_t sos_signindlg_open(const void *p) { (void)p; sos_signindlg_status = 3; return 0; }
+static int32_t sos_signindlg_term(void) { sos_signindlg_status = 0; return 0; }
+static int32_t sos_signindlg_status_get(void) { return sos_signindlg_status; }
+static int32_t sos_signindlg_result(void *out)
+{
+    if (out) {
+        int32_t r[4] = {1, 0, 0, 0}; // USER_CANCELED (1) offline
+        memcpy(out, r, sizeof(r));
+        note_write(out, sizeof(r));
+    }
+    return 0;
+}
+
+static int32_t sos_webdlg_open(const void *p) { (void)p; sos_webdlg_status = 3; return 0; }
+static int32_t sos_webdlg_term(void) { sos_webdlg_status = 0; return 0; }
+static int32_t sos_webdlg_status_get(void) { return sos_webdlg_status; }
+static int32_t sos_webdlg_result(void *out)
+{
+    if (out) {
+        memset(out, 0, 32);
+        note_write(out, 32);
+    }
+    return 0;
+}
+
+// Offline NP / NpToolkit2 / NpTrophy helpers
+static int32_t sos_np_signed_out(void) { return (int32_t)0x80550006; } // ORBIS_NP_ERROR_SIGNED_OUT
+static int32_t sos_np_poll_async(int32_t req_id, int32_t *result)
+{
+    (void)req_id;
+    if (result) {
+        *result = (int32_t)0x80550006; // completed: ORBIS_NP_ERROR_SIGNED_OUT
+        note_write(result, sizeof(*result));
+    }
+    return 0; // 0 = done
+}
+static int32_t sos_np_create_request(void)
+{
+    static int32_t next_id = 1;
+    int32_t id = __atomic_fetch_add(&next_id, 1, __ATOMIC_RELAXED);
+    return id > 0 ? id : 1;
+}
+static int32_t sos_np_parental_info(int32_t req, uint64_t acct, int8_t *age, void *info)
+{
+    (void)req; (void)acct;
+    if (age) { *age = 18; note_write(age, sizeof(*age)); }
+    if (info) { memset(info, 0, 4); note_write(info, 4); }
+    return 0;
+}
+static int32_t sos_np_trophy_get_unlock_state(int32_t ctx, int32_t handle, void *flags, uint32_t *count)
+{
+    (void)ctx; (void)handle;
+    if (flags) { memset(flags, 0, 16); note_write(flags, 16); }
+    if (count) { *count = 0; note_write(count, sizeof(*count)); }
+    return 0;
+}
+static int32_t sos_audio3d_err(void) { return (int32_t)0x80fe0001; } // Audio3D unavailable -> fallback to AudioOut
+static int32_t sos_audio3d_queue_level(int32_t port, uint32_t *level)
+{
+    (void)port;
+    if (level) { *level = 0; note_write(level, sizeof(*level)); }
+    return 0;
+}
 
 static uintptr_t bb_switch_unity_hle_resolve(const char *name)
 {
@@ -1404,10 +1504,14 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "o-6Y99a8dKU")) return (uintptr_t)sos_kernel_noop_ok; // scePadSetLoginUserNumber
     if (bb_nid_eq(name, "AcslpN1jHR8")) return (uintptr_t)sos_kernel_noop_ok; // scePadDeviceClassGetExtendedInformation
     if (bb_nid_eq(name, "IHPqcbc0zCA")) return (uintptr_t)sos_kernel_noop_ok; // scePadDeviceClassParseData
-    if (bb_nid_eq(name, "lDqxaY1UbEo")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogInitialize
-    if (bb_nid_eq(name, "6fIC3XKt2k0")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogUpdateStatus
-    if (bb_nid_eq(name, "b06Hh0DPEaE")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogOpen
-    if (bb_nid_eq(name, "ePw-kqZmelo")) return (uintptr_t)sos_kernel_noop_ok; // sceMsgDialogTerminate
+    if (bb_nid_eq(name, "lDqxaY1UbEo")) return (uintptr_t)sos_kernel_noop_ok;    // sceMsgDialogInitialize
+    if (bb_nid_eq(name, "6fIC3XKt2k0")) return (uintptr_t)sos_msgdlg_status_get; // sceMsgDialogUpdateStatus
+    if (bb_nid_eq(name, "b06Hh0DPEaE")) return (uintptr_t)sos_msgdlg_open;       // sceMsgDialogOpen
+    if (bb_nid_eq(name, "ePw-kqZmelo")) return (uintptr_t)sos_msgdlg_close;      // sceMsgDialogTerminate
+    if (bb_nid_eq(name, "HTrcDKlFKuM")) return (uintptr_t)sos_msgdlg_close;      // sceMsgDialogClose
+    if (bb_nid_eq(name, "Lr8ovHH9l6A")) return (uintptr_t)sos_msgdlg_result;     // sceMsgDialogGetResult
+    if (bb_nid_eq(name, "6H-71OdrpXM")) return (uintptr_t)sos_kernel_noop_ok;    // sceMsgDialogProgressBarSetMsg
+    if (bb_nid_eq(name, "wTpfglkmv34")) return (uintptr_t)sos_kernel_noop_ok;    // sceMsgDialogProgressBarSetValue
     if (bb_nid_eq(name, "hHlZQUnlxSM")) return (uintptr_t)sos_getrusage;      // getrusage
     if (bb_nid_eq(name, "c7ZnT7V1B98")) return (uintptr_t)sos_kernel_noop_ok; // rmdir
     if (bb_nid_eq(name, "NN01qLRhiqU")) return (uintptr_t)sos_kernel_noop_ok; // rename
@@ -1438,8 +1542,7 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "wzvqT4UqKX8")) return (uintptr_t)sos_kernel_load_start_module; // sceKernelLoadStartModule
     if (bb_nid_eq(name, "LwG8g3niqwA")) return (uintptr_t)sos_kernel_dlsym;             // sceKernelDlsym
     if (bb_nid_eq(name, "QKd0qM58Qes")) return (uintptr_t)sos_kernel_stop_unload_module; // sceKernelStopUnloadModule
-    // SaveDataMemory2 (Unity PlayerPrefs / save memory slots)
-    if (bb_nid_eq(name, "TywrFKCoLGY")) return (uintptr_t)sos_savedata_init3;           // sceSaveDataInitialize3
+    // SaveDataMemory2 (Unity PlayerPrefs / save memory slots; sceSaveDataInitialize3 is in bb_switch_savedata.inc)
     if (bb_nid_eq(name, "oQySEUfgXRA")) return (uintptr_t)sos_savedata_setup_mem2;      // sceSaveDataSetupSaveDataMemory2
     if (bb_nid_eq(name, "QwOO7vegnV8")) return (uintptr_t)sos_savedata_get_mem2;        // sceSaveDataGetSaveDataMemory2
     if (bb_nid_eq(name, "cduy9v4YmT4")) return (uintptr_t)sos_savedata_set_mem2;        // sceSaveDataSetSaveDataMemory2
@@ -1526,9 +1629,223 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "WjHT5TmV0TQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceSocialScreenDialogGetResult
     if (bb_nid_eq(name, "BEhMn+TyoGA")) return (uintptr_t)sos_dialog_status_none;       // sceSocialScreenDialogUpdateStatus
     if (bb_nid_eq(name, "jqb7HntFQFc")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogInitialize
-    if (bb_nid_eq(name, "ocHtyBwHfys")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogTerminate
-    if (bb_nid_eq(name, "FraP7debcdg")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogOpen
-    if (bb_nid_eq(name, "h1dR-t5ISgg")) return (uintptr_t)sos_dialog_status_none;       // sceWebBrowserDialogUpdateStatus
+    if (bb_nid_eq(name, "ocHtyBwHfys")) return (uintptr_t)sos_webdlg_term;              // sceWebBrowserDialogTerminate
+    if (bb_nid_eq(name, "FraP7debcdg")) return (uintptr_t)sos_webdlg_open;              // sceWebBrowserDialogOpen
+    if (bb_nid_eq(name, "O7dIZQrwVFY")) return (uintptr_t)sos_webdlg_open;              // sceWebBrowserDialogOpenForPredeterminedContent
+    if (bb_nid_eq(name, "h1dR-t5ISgg")) return (uintptr_t)sos_webdlg_status_get;        // sceWebBrowserDialogUpdateStatus
+    if (bb_nid_eq(name, "vCaW0fgVQmc")) return (uintptr_t)sos_webdlg_result;            // sceWebBrowserDialogGetResult
+    if (bb_nid_eq(name, "Cya+jvTtPqg")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogResetCookie
+    if (bb_nid_eq(name, "TZnDVkP91Rg")) return (uintptr_t)sos_kernel_noop_ok;           // sceWebBrowserDialogSetCookie
+    // libSceErrorDialog / libSceSaveDataDialog / libSceSigninDialog (CommonDialog.prx & SaveData.prx)
+    if (bb_nid_eq(name, "I88KChlynSs")) return (uintptr_t)sos_kernel_noop_ok;           // sceErrorDialogInitialize
+    if (bb_nid_eq(name, "M2ZF-ClLhgY")) return (uintptr_t)sos_errdlg_open;              // sceErrorDialogOpen
+    if (bb_nid_eq(name, "9XAxK2PMwk8")) return (uintptr_t)sos_errdlg_term;              // sceErrorDialogTerminate
+    if (bb_nid_eq(name, "WWiGuh9XfgQ")) return (uintptr_t)sos_errdlg_status_get;        // sceErrorDialogUpdateStatus
+    if (bb_nid_eq(name, "s9e3+YpRnzw")) return (uintptr_t)sos_kernel_noop_ok;           // sceSaveDataDialogInitialize
+    if (bb_nid_eq(name, "4tPhsP6FpDI")) return (uintptr_t)sos_savedlg_open;             // sceSaveDataDialogOpen
+    if (bb_nid_eq(name, "YuH2FA7azqQ")) return (uintptr_t)sos_savedlg_close;            // sceSaveDataDialogTerminate
+    if (bb_nid_eq(name, "KK3Bdg1RWK0")) return (uintptr_t)sos_savedlg_status_get;       // sceSaveDataDialogUpdateStatus
+    if (bb_nid_eq(name, "fH46Lag88XY")) return (uintptr_t)sos_savedlg_close;            // sceSaveDataDialogClose
+    if (bb_nid_eq(name, "yEiJ-qqr6Cg")) return (uintptr_t)sos_savedlg_result;           // sceSaveDataDialogGetResult
+    if (bb_nid_eq(name, "ERKzksauAJA")) return (uintptr_t)sos_savedlg_status_get;       // sceSaveDataDialogGetStatus
+    if (bb_nid_eq(name, "en7gNVnh878")) return (uintptr_t)sos_savedlg_ready;            // sceSaveDataDialogIsReadyToDisplay
+    if (bb_nid_eq(name, "V-uEeFKARJU")) return (uintptr_t)sos_kernel_noop_ok;           // sceSaveDataDialogProgressBarInc
+    if (bb_nid_eq(name, "hay1CfTmLyA")) return (uintptr_t)sos_kernel_noop_ok;           // sceSaveDataDialogProgressBarSetValue
+    if (bb_nid_eq(name, "mlYGfmqE3fQ")) return (uintptr_t)sos_kernel_noop_ok;           // sceSigninDialogInitialize
+    if (bb_nid_eq(name, "JlpJVoRWv7U")) return (uintptr_t)sos_signindlg_open;           // sceSigninDialogOpen
+    if (bb_nid_eq(name, "LXlmS6PvJdU")) return (uintptr_t)sos_signindlg_term;           // sceSigninDialogTerminate
+    if (bb_nid_eq(name, "Bw31liTFT3A")) return (uintptr_t)sos_signindlg_status_get;     // sceSigninDialogUpdateStatus
+    if (bb_nid_eq(name, "nqG7rqnYw1U")) return (uintptr_t)sos_signindlg_result;         // sceSigninDialogGetResult
+    // Additional libSceAudioIn / libSceAudio3d (libfmod.prx)
+    if (bb_nid_eq(name, "nya-R5gDYhM")) return (uintptr_t)sos_audioin_open_err;         // sceAudioInHqOpen
+    if (bb_nid_eq(name, "pZlOm1aF3aA")) return (uintptr_t)sos_audio3d_err;
+    if (bb_nid_eq(name, "ucEsi62soTo")) return (uintptr_t)sos_audio3d_err;
+    if (bb_nid_eq(name, "HbxYY27lK6E")) return (uintptr_t)sos_audio3d_err;
+    if (bb_nid_eq(name, "9tEwE0GV0qo")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dBedWrite
+    if (bb_nid_eq(name, "1HXxo-+1qCw")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dObjectUnreserve
+    if (bb_nid_eq(name, "lw0qrdSjZt8")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortAdvance
+    if (bb_nid_eq(name, "YaaDbDwKpFM")) return (uintptr_t)sos_audio3d_queue_level;      // sceAudio3dPortGetQueueLevel
+    if (bb_nid_eq(name, "VEVhZ9qd4ZY")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortPush
+    if (bb_nid_eq(name, "Yq9bfUQ0uJg")) return (uintptr_t)sos_kernel_noop_ok;           // sceAudio3dPortSetAttribute
+    // UnityNpToolkit2.prx & libSceNpToolkit2.prx offline stubs
+    if (bb_nid_eq(name, "0c7HbXRKUt4")) return (uintptr_t)sos_np_create_request;        // sceNpRegisterStateCallbackForToolkit
+    if (bb_nid_eq(name, "YIvqqvJyjEc")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpUnregisterStateCallbackForToolkit
+    if (bb_nid_eq(name, "JELHf4xPufo")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpCheckCallbackForLib
+    if (bb_nid_eq(name, "wuI7c7UNk0A")) return (uintptr_t)sos_kernel_noop_ok;           // sceUserServiceRegisterEventCallback
+    if (bb_nid_eq(name, "spW--yoLQ9o")) return (uintptr_t)sos_kernel_noop_ok;           // sceUserServiceUnregisterEventCallback
+    if (bb_nid_eq(name, "GpLQDNKICac")) return (uintptr_t)sos_np_create_request;        // sceNpCreateRequest
+    if (bb_nid_eq(name, "eiqMCt9UshI")) return (uintptr_t)sos_np_create_request;        // sceNpCreateAsyncRequest
+    if (bb_nid_eq(name, "S7QTn72PrDw")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpDeleteRequest
+    if (bb_nid_eq(name, "OzKvTvg3ZYU")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpAbortRequest
+    if (bb_nid_eq(name, "uqcPJLWL08M")) return (uintptr_t)sos_np_poll_async;            // sceNpPollAsync
+    if (bb_nid_eq(name, "r6MyYJkryz8")) return (uintptr_t)sos_np_signed_out;            // sceNpCheckPlus
+    if (bb_nid_eq(name, "Gaxrp3EWY-M")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpNotifyPlusFeature
+    if (bb_nid_eq(name, "Rbvt+5Y2iEw")) return (uintptr_t)sos_kernel_noop_ok;           // sceNet (UnityNpToolkit2)
+    // Remaining libSceNpToolkit2 offline stubs (Auth/Commerce/Matching2/ProfileDialog/Score/WebApi)
+    if (bb_nid_eq(name, "H8wG9Bk-nPc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "0aR2aWmQal4")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "DfSCDRA3EjY")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "m-I92Ab50W8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "LR5cwFMMCVE")) return (uintptr_t)sos_dialog_status_none;
+    if (bb_nid_eq(name, "8rhLl1-0W-o")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "Lg+NCE6pTwQ")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "0Sp9vJcB1-w")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "haVZE9FgKqE")) return (uintptr_t)sos_dialog_status_none;
+    if (bb_nid_eq(name, "JzhYTP2fG18")) return (uintptr_t)sos_npwebapi_offline;
+    if (bb_nid_eq(name, "asz3TtIqGF8")) return (uintptr_t)sos_npwebapi_return_id;
+    if (bb_nid_eq(name, "or0e885BlXo")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "7vjNQ6Z1op0")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "-f6M4caNe8k")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Nz-ZE7ur32I")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "LhCPctIICxQ")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "rJNPJqDCpiI")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "AUVfU6byg3c")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "BD6kfx442Do")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "fQQfP87I7hs")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "p+2EnxmaAMM")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "0UMeWRGnZKA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "VqZX7POg2Mk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "q7GK98-nYSE")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "S9D8JSYIrjE")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "HoqTrkS9c5Q")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "wUmwXZHaX1w")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "1i7kmKbX6hk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "gW8qyjYrUbk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "G0pE+RNCwfk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "dK8-SgYf6r4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "LoVMVrijVOk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "bcoVwcBjQ9E")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "zT0XBtgtOSI")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "bygbKdHmjn4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "m9L3O6yst-U")) return (uintptr_t)sos_np_parental_info;         // sceNpGetParentalControlInfoA
+    if (bb_nid_eq(name, "8Z2Jc5GvGDI")) return (uintptr_t)sos_np_signed_out;            // sceNpCheckNpAvailabilityA
+    if (bb_nid_eq(name, "VgYczPGB5ss")) return (uintptr_t)sos_np_signed_out;            // sceNpGetUserIdByAccountId
+    if (bb_nid_eq(name, "s4UEa5iBJdc")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "+anuSx2avHQ")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "Ubv+fP58W1U")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "GFhVUpRmbHE")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "IkL62FMpIpo")) return (uintptr_t)sos_np_signed_out;            // sceNpInGameMessagePrepareA
+    if (bb_nid_eq(name, "PQDFxcnqxtw")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "bMG3cVmUmuk")) return (uintptr_t)sos_kernel_noop_ok;
+    // libSceNpTrophy extras
+    if (bb_nid_eq(name, "aTnHs7W-9Uk")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyAbortHandle
+    if (bb_nid_eq(name, "cqGkYAN-gRw")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyCaptureScreenshot
+    if (bb_nid_eq(name, "HLwz1fRIycA")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyGetGameIcon
+    if (bb_nid_eq(name, "w4uMPmErD4I")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyGetGroupIcon
+    if (bb_nid_eq(name, "wTUwGfspKic")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyGetGroupInfo
+    if (bb_nid_eq(name, "eBL+l6HG9xk")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyGetTrophyIcon
+    if (bb_nid_eq(name, "LHuSmO3SLd8")) return (uintptr_t)sos_np_trophy_get_unlock_state; // sceNpTrophyGetTrophyUnlockState
+    if (bb_nid_eq(name, "d9jpdPz5f-8")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpTrophyShowTrophyList
+    // libSceNpWebApi extras
+    if (bb_nid_eq(name, "joRjtRXTFoc")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiAddHttpRequestHeader
+    if (bb_nid_eq(name, "M2BUB+DNEGE")) return (uintptr_t)sos_npwebapi_return_id;
+    if (bb_nid_eq(name, "79M-JqvvGo0")) return (uintptr_t)sos_npwebapi_return_id;       // sceNpWebApiCreateHandle
+    if (bb_nid_eq(name, "pfaJtb7SQ80")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "5Mn7TYwpl30")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiDeleteHandle
+    if (bb_nid_eq(name, "3OnubUs02UM")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiGetMemoryPoolStats
+    if (bb_nid_eq(name, "jhXKGQJ4egI")) return (uintptr_t)sos_npwebapi_return_id;
+    if (bb_nid_eq(name, "PqCY25FMzPs")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpWebApiUnregisterExtdPushEventCallback
+    // libSceInvitationDialog / NpProfileDialog / NpAuth / NpCommerce / NpMatching2 / NpScore / NpTus / NpUtility / Rtc / Http / Ssl / Net
+    if (bb_nid_eq(name, "WuuUhuKOxwQ")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "XvA5KS56wcs")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "sAxbHhAWMXM")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "B6HVJtDYxEE")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "9+g9iOq+7kg")) return (uintptr_t)sos_dialog_status_none;
+    if (bb_nid_eq(name, "nrQRlLKzdwE")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "cE7wIsqXdZ8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "6bwFkosYRQg")) return (uintptr_t)sos_np_create_request;
+    if (bb_nid_eq(name, "qAUXQ9GdWp8")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "CocbHVIKPE8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "r42bWcQbtZY")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "dsqCVsNM0Zg")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "DHmwsa6S8Tc")) return (uintptr_t)sos_dialog_status_finished;
+    if (bb_nid_eq(name, "16sMmVuOvgU")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "rMyh97BU5pY")) return (uintptr_t)sos_kernel_noop_ok;
+    if (bb_nid_eq(name, "NxEI1KByvCI")) return (uintptr_t)sos_kernel_noop_ok;           // sceRtcParseDateTime
+    if (bb_nid_eq(name, "-PoIzr3PEk0")) return (uintptr_t)sos_kernel_noop_ok;
+    // libSceNpMatching2 (18)
+    if (bb_nid_eq(name, "ajvzc8e2upo")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "V6KSpKv9XJE")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "gpSAvdheZ0Q")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "26vWrPAWJfM")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Jraxifmoet4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "5lhvOqheFBA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "KC+GnHzrK2o")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "vbtWT3lZBOM")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "cgQhq3E0eGo")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "8btynvj0KNA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "GyI2f9yDUXM")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "gQ6cUriNpgs")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "uBESzz4CQws")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "opDpl74pi2E")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Iw2h0Jrrb5U")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "ES3UMUWWj9U")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "meEjIdbjAA0")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "nNeC3F8-g+4")) return (uintptr_t)sos_np_signed_out;
+    // libSceNpScore (10)
+    if (bb_nid_eq(name, "GWnWQNXZH5M")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "gMbOn+-6eXA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "AgcxgceaH8k")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Lmtc9GljeUA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "K9tlODTQx3c")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "3Ybj4E1qNtY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "wJPWycVGzrs")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "oXjVieH6ZGQ")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "MA9vSt7JImY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "nRoYV2yeUuw")) return (uintptr_t)sos_np_signed_out;
+    // libSceNpTus (41)
+    if (bb_nid_eq(name, "lBtrk+7lk14")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "-SUR+UoLS6c")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "2eq1bMwgZYo")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "wPFah4-5Xec")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Nt1runsPVJc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "EPeq43CQKxY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "4VLlu7EIjzk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "1n-dGukBgnY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "3bh2aBvvmvM")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "iXzUOM9sXU0")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "xutwCvsydkk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "H3uq7x0sZOI")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "CcIH40dYS88")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "yWEHUFkY1qI")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "iaH+Sxlw32k")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "1TE3OvH61qo")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "-LxFGYCJwww")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "yixh7HDKWfk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "TDoqRD+CE+M")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "C8TY-UnQoXg")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "mD6s8HtMdpk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "GDXlRTxgd+M")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "AsziNQ9X2uk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "m9XZnxw9AmE")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "wTuuw4-6HI8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "lxNDPDnWfMc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "fJU2TZId210")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "cVeBif6zdZ4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "w-c7U0MW2KY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Gjixv5hqRVY")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "fVvocpq4mG4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Q5uQeScvTPE")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Djuj2+1VNL0")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "VzxN3tOouj8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "kbWqOt3QjKU")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "cf-WMA0jYCc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "1Cz0hTJFyh4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "0up4MP1wNtc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "oGIcxlUabSA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "MGvSJEHwyL8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "fcCwKpi4CbU")) return (uintptr_t)sos_np_signed_out;
+    // libSceNpUtility (10)
+    if (bb_nid_eq(name, "kvdMF48mB3Y")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "BYIZGKm6bO4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "jktww3yJXnc")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "pLr1fEQS1z8")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "rAOOqDAxBIk")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "iCq5xW5KQW4")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "6p9jvljuvsw")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "PYFS1H70bDs")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "t0P5z5yuFPA")) return (uintptr_t)sos_np_signed_out;
+    if (bb_nid_eq(name, "Jj4mkpFO2gE")) return (uintptr_t)sos_np_signed_out;
     // libSceHmd / HmdSetupDialog / VrTracker (no PSVR attached)
     if (bb_nid_eq(name, "s-J66ar9g50")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdInitialize315
     if (bb_nid_eq(name, "z-RMILqP6tE")) return (uintptr_t)sos_kernel_noop_ok;           // sceHmdTerminate

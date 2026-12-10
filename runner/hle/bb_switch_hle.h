@@ -84,7 +84,7 @@ typedef struct {
     void *imported_data;
     void *procparam;
     void **application_heap_api;
-    BbSwitchHleTlsModule tls[8];
+    BbSwitchHleTlsModule tls[32];
     uint32_t content_profile[5];
     char addon_label[17]; // the one add-on reported as owned ("" for none)
     unsigned content_configured, content_refs, content_initialized;

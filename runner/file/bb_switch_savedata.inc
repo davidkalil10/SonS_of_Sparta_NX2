@@ -1287,6 +1287,128 @@ static int64_t save_mkdir(const char *p, int mode)
 }
 static int64_t save_rmdir(const char *p) { return save_change(p, 1); }
 static int64_t save_unlink(const char *p) { return save_change(p, 2); }
+typedef struct {
+    int32_t user;
+    int32_t pad;
+    const DirName *dir;
+    uint64_t blocks;
+    uint32_t mode;
+    uint8_t reserved[32];
+    int32_t pad2;
+} Mount2;
+typedef struct {
+    uint64_t blocks;
+    uint64_t free_blocks;
+    uint8_t reserved[32];
+} MountInfo;
+_Static_assert(sizeof(Mount2) == 64, "OrbisSaveDataMount2 layout");
+_Static_assert(sizeof(MountInfo) == 48, "OrbisSaveDataMountInfo layout");
+
+static int32_t save_mount_two(const Mount2 *m2, MountResult *result)
+{
+    if (!save_span(m2, sizeof(*m2)) || !save_span(result, sizeof(*result)))
+        return ERR_PARAMETER;
+    Mount1 m1 = {0};
+    m1.user = m2->user;
+    m1.title = NULL;
+    m1.dir = m2->dir;
+    m1.fingerprint = NULL;
+    m1.blocks = m2->blocks;
+    m1.mode = m2->mode;
+    return save_mount_one(&m1, result);
+}
+
+static int32_t save_get_mount_info(const MountPoint *point, MountInfo *info)
+{
+    if (!save_span(info, sizeof(*info)))
+        return ERR_PARAMETER;
+    pthread_mutex_lock(&file_lock);
+    int i = save_point(point);
+    int32_t r = !save_title[0] ? ERR_NOT_INITIALIZED : i < 0 ? ERR_NOT_MOUNTED : 0;
+    if (!r) {
+        MountInfo out = {0};
+        struct statvfs fs;
+        if (!statvfs(save_base, &fs)) {
+            uint64_t unit = fs.f_frsize ? fs.f_frsize : fs.f_bsize;
+            out.blocks = (uint64_t)fs.f_blocks * unit / 32768;
+            out.free_blocks = (uint64_t)fs.f_bavail * unit / 32768;
+        } else {
+            out.blocks = 32768;
+            out.free_blocks = 16384;
+        }
+        memcpy(info, &out, sizeof(out));
+        written(info, sizeof(out));
+    }
+    pthread_mutex_unlock(&file_lock);
+    return r;
+}
+
+static int32_t save_get_param(const MountPoint *point, uint32_t type, void *buf, uint64_t len,
+                              uint64_t *got)
+{
+    if (len > SIZE_MAX || (len && !save_span(buf, (size_t)len)) || type > 4)
+        return ERR_PARAMETER;
+    pthread_mutex_lock(&file_lock);
+    int i = save_point(point);
+    int32_t r = !save_title[0] ? ERR_NOT_INITIALIZED : i < 0 ? ERR_NOT_MOUNTED : 0;
+    Param value;
+    if (!r && save_read_param(save_mounts[i].meta, &value))
+        r = ERR_INTERNAL;
+    if (!r) {
+        const void *src = &value;
+        size_t sz = sizeof(value);
+        if (type == 1) { src = value.title; sz = sizeof(value.title); }
+        else if (type == 2) { src = value.subtitle; sz = sizeof(value.subtitle); }
+        else if (type == 3) { src = value.detail; sz = sizeof(value.detail); }
+        else if (type == 4) { src = &value.user_param; sz = sizeof(value.user_param); }
+        size_t copy = len < sz ? (size_t)len : sz;
+        if (copy) {
+            memcpy(buf, src, copy);
+            written(buf, copy);
+        }
+        if (got && save_span(got, sizeof(*got))) {
+            *got = (uint64_t)copy;
+            written(got, sizeof(*got));
+        }
+    }
+    pthread_mutex_unlock(&file_lock);
+    return r;
+}
+
+static int32_t save_load_icon(const MountPoint *point, Icon *icon)
+{
+    if (!save_span(icon, sizeof(*icon)))
+        return ERR_PARAMETER;
+    Icon io = *icon;
+    if (io.buffer_size && !save_span(io.buffer, (size_t)io.buffer_size))
+        return ERR_PARAMETER;
+    pthread_mutex_lock(&file_lock);
+    int i = save_point(point);
+    int32_t r = !save_title[0] ? ERR_NOT_INITIALIZED : i < 0 ? ERR_NOT_MOUNTED : 0;
+    if (!r) {
+        char path[832];
+        snprintf(path, sizeof(path), "%s/icon0.png", save_mounts[i].meta);
+        FILE *f = fopen(path, "rb");
+        if (!f) {
+            r = ERR_NOT_FOUND;
+        } else {
+            size_t got = io.buffer && io.buffer_size
+                             ? fread((void *)io.buffer, 1, (size_t)io.buffer_size, f)
+                             : 0;
+            fclose(f);
+            if (got) written((void *)io.buffer, got);
+            icon->data_size = (uint64_t)got;
+            written(&icon->data_size, sizeof(icon->data_size));
+        }
+    }
+    pthread_mutex_unlock(&file_lock);
+    return r;
+}
+
+static int32_t save_get_progress(void) { return 100; }
+static int32_t save_noop_ok(void) { return 0; }
+static int32_t save_check_backup(void) { return ERR_NOT_FOUND; }
+
 static uintptr_t save_resolve(const char *nid)
 {
     static const struct {
@@ -1294,13 +1416,25 @@ static uintptr_t save_resolve(const char *nid)
         uintptr_t fn;
     } exports[] = {
         {"ZkZhskCPXFw#O#P", (uintptr_t)save_init},
+        {"TywrFKCoLGY#O#P", (uintptr_t)save_init},
         {"S1GkePI17zQ#O#P", (uintptr_t)save_delete},
         {"yKDy8S5yLA0#O#P", (uintptr_t)save_term},
         {"dyIhnXq-0SM#O#P", (uintptr_t)save_search},
         {"32HQAQdwM2o#O#P", (uintptr_t)save_mount_one},
+        {"0z45PIH+SNI#O#P", (uintptr_t)save_mount_two},
         {"BMR4F-Uek3E#O#P", (uintptr_t)save_umount},
+        {"VwadwBBBJ80#O#P", (uintptr_t)save_umount},
         {"85zul--eGXs#O#P", (uintptr_t)save_param},
+        {"XgvSuIdnMlw#O#P", (uintptr_t)save_get_param},
+        {"65VH0Qaaz6s#O#P", (uintptr_t)save_get_mount_info},
         {"c88Yy54Mx0w#O#P", (uintptr_t)save_icon},
+        {"cGjO3wM3V28#O#P", (uintptr_t)save_load_icon},
+        {"ANmSWUiyyGQ#O#P", (uintptr_t)save_get_progress},
+        {"Wz-4JZfeO9g#O#P", (uintptr_t)save_noop_ok},
+        {"j8xKtiFj0SY#O#P", (uintptr_t)save_noop_ok},
+        {"z1JA8-iJt3k#O#P", (uintptr_t)save_noop_ok},
+        {"RQOqDbk3bSU#O#P", (uintptr_t)save_check_backup},
+        {"lU9YRFsgwSU#O#P", (uintptr_t)save_noop_ok},
         {"52NcYU9+lEo#p#J", (uintptr_t)save_rename},
         {"1-LFLmRFxxM#p#J", (uintptr_t)save_mkdir},
         {"naInUjYt3so#p#J", (uintptr_t)save_rmdir},

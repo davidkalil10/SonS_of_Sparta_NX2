@@ -302,6 +302,23 @@ static int32_t audio_output(int32_t handle, const void *data)
     return samples;
 }
 
+typedef struct {
+    int32_t handle;
+    int32_t pad;
+    const void *ptr;
+} AudioOutOutputParam;
+_Static_assert(sizeof(AudioOutOutputParam) == 16, "PS4 AudioOutOutputParam layout");
+
+static int32_t audio_outputs(const AudioOutOutputParam *param, uint32_t num)
+{
+    if (!param) return ERR_INVALID_POINTER;
+    for (uint32_t i = 0; i < num; ++i) {
+        const int32_t r = audio_output(param[i].handle, param[i].ptr);
+        if (r < 0) return r;
+    }
+    return 0;
+}
+
 static int32_t audio_volume(int32_t handle, int32_t flags,
                             const int32_t *volume)
 {
@@ -362,6 +379,7 @@ uintptr_t bb_switch_audio_resolve(const char *nid)
     if (bb_nid_eq(nid, "ekNvsT22rsY#G#H")) return (uintptr_t)audio_open;
     if (bb_nid_eq(nid, "b+uAV89IlxE#G#H")) return (uintptr_t)audio_volume;
     if (bb_nid_eq(nid, "QOQtbeDqsT4#G#H")) return (uintptr_t)audio_output;
+    if (bb_nid_eq(nid, "w3PdaSTSwGE#G#H")) return (uintptr_t)audio_outputs;
     if (bb_nid_eq(nid, "s1--uE9mBFw#G#H")) return (uintptr_t)audio_close;
     if (bb_nid_eq(nid, "GrQ9s4IrNaQ#G#H")) return (uintptr_t)audio_state;
     return 0;

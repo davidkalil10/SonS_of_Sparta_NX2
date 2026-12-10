@@ -1024,7 +1024,8 @@ static void hle_log(const char *message, void *context)
 {
     (void)context;
     report("HLE: %s", message);
-    if (log_fd >= 0) {
+    if (log_fd >= 0 && message &&
+        (!strncmp(message, "STOP", 4) || !strncmp(message, "FAIL", 4))) {
         rmutexLock(&log_io_lock);
         log_drain_held();
         fsync(log_fd);
