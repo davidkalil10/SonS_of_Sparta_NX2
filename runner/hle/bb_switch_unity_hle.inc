@@ -146,6 +146,12 @@ static int sos_convert_time(int64_t t, int64_t *out, void *st, uint64_t *dst_sec
     return 0;
 }
 
+static int sos_convert_local_to_utc(int64_t t, int64_t tz_off, int64_t *out, void *st, uint64_t *dst_sec)
+{
+    (void)tz_off;
+    return sos_convert_time(t, out, st, dst_sec);
+}
+
 static uintptr_t sos_return_null(void) { return 0; }
 
 static int sos_libc_heap_get_trace_info(void *out)
@@ -851,19 +857,20 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
                 if (res) *res = rc;
             }
             if (++hit_log <= 1024) {
-                fprintf(stderr,
-                        "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, argp=%p, flags=%#x) -> handle %zu (pre-linked %s)\n",
-                        path, args, argp, flags, i + 1, sos_linked_modules[i].name);
-                fflush(stderr);
+                char line[256];
+                int n = snprintf(line, sizeof(line),
+                                 "DYNLIB: LoadStart(\"%s\") -> h=%zu (%s)\n",
+                                 path, i + 1, sos_linked_modules[i].name);
+                if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
             }
             return (int)(i + 1);
         }
     }
-    if (++miss_log <= 256) {
-        fprintf(stderr,
-                "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> ENOENT\n",
-                path, args, flags);
-        fflush(stderr);
+    if (++miss_log <= 64) {
+        char line[256];
+        int n = snprintf(line, sizeof(line),
+                         "DYNLIB: LoadStart(\"%s\") -> ENOENT\n", path);
+        if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
     }
     return (int)0x80020002u; /* SCE_KERNEL_ERROR_ENOENT */
 }
@@ -873,8 +880,11 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
     static unsigned hit_log = 0, miss_log = 0;
     if (!symbol || !addrp || handle <= 0 || (size_t)handle > sos_linked_module_count) {
         if (++miss_log <= 32) {
-            fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d, sym=%s) -> EINVAL\n",
-                    handle, symbol ? symbol : "(null)");
+            char line[160];
+            int n = snprintf(line, sizeof(line),
+                             "DYNLIB: dlsym(h=%d, sym=%s) -> EINVAL\n",
+                             handle, symbol ? symbol : "(null)");
+            if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
         }
         return (int)0x80020016u;
     }
@@ -889,19 +899,16 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
             void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
             *addrp = addr;
             if (++hit_log <= 1024) {
-                fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
-                        handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
-                fflush(stderr);
+                char line[256];
+                int n = snprintf(line, sizeof(line),
+                                 "DYNLIB: dlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
+                                 handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
+                if (n > 0) (void)write(2, line, (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
             }
             return 0;
         }
     }
     *addrp = NULL;
-    if (++miss_log <= 256) {
-        fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> NOT FOUND\n",
-                handle, sos_linked_modules[mod_idx].name, symbol, nid);
-        fflush(stderr);
-    }
     return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
 }
 
@@ -1464,8 +1471,8 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "waPcxYiR3WA")) return (uintptr_t)sos_kernel_noop_ok;  // scePthreadCondattrDestroy
     if (bb_nid_eq(name, "fgIsQ10xYVA")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelChmod
     if (bb_nid_eq(name, "0Cq8ipKr9n0")) return (uintptr_t)sos_kernel_noop_ok;  // sceKernelUtimes
-    if (bb_nid_eq(name, "0NTHN1NKONI")) return (uintptr_t)sos_convert_time;    // sceKernelConvertLocaltimeToUtc
-    if (bb_nid_eq(name, "-o5uEDpN+oY")) return (uintptr_t)sos_convert_time;    // sceKernelConvertUtcToLocaltime
+    if (bb_nid_eq(name, "0NTHN1NKONI")) return (uintptr_t)sos_convert_local_to_utc; // sceKernelConvertLocaltimeToUtc
+    if (bb_nid_eq(name, "-o5uEDpN+oY")) return (uintptr_t)sos_convert_time;         // sceKernelConvertUtcToLocaltime
     if (bb_nid_eq(name, "4fU5yvOkVG4")) return (uintptr_t)sos_get_module_info_for_unwind; // sceSysmoduleGetModuleInfoForUnwind
     if (bb_nid_eq(name, "hHrGoGoNf+s")) return (uintptr_t)sos_kernel_noop_ok;  // sceSysmoduleLoadModuleInternalWithArg
     if (bb_nid_eq(name, "NWtTN10cJzE")) return (uintptr_t)sos_libc_heap_get_trace_info; // sceLibcHeapGetTraceInfo
