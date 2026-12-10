@@ -550,13 +550,8 @@ static void save_repair_once(const char *root, const char *name)
              name, stamp);
     bb_save_repair_folder(root, kept, save_mkdirs);
 }
-static int32_t save_mount_one(const Mount1 *m, MountResult *result)
+static int32_t save_mount_impl(const Mount1 *m, MountResult *result)
 {
-    if (!save_span(m, sizeof(*m)) || !save_span(result, sizeof(*result))) {
-        printf("BBBOOT: SaveData mount FAILED: parameter %p or result %p outside guest memory\n",
-               (const void *)m, (void *)result);
-        return ERR_PARAMETER;
-    }
     Mount1 in = *m;
     if (!save_span(in.dir, sizeof(*in.dir)) || !save_name(in.dir->data)) {
         printf("BBBOOT: SaveData mount FAILED: directory name %p is not a valid save name (%.32s)\n",
@@ -655,6 +650,15 @@ done:
         printf("BBBOOT: SaveData mount of %s FAILED 0x%08x (user %d, mode %#x, title %.10s, base %s)\n",
                name, (unsigned)r, in.user, mode, title_given[0] ? title_given : "-", save_base);
     return r;
+}
+static int32_t save_mount_one(const Mount1 *m, MountResult *result)
+{
+    if (!save_span(m, sizeof(*m)) || !save_span(result, sizeof(*result))) {
+        printf("BBBOOT: SaveData mount FAILED: parameter %p or result %p outside guest memory\n",
+               (const void *)m, (void *)result);
+        return ERR_PARAMETER;
+    }
+    return save_mount_impl(m, result);
 }
 static int32_t save_umount(const MountPoint *point)
 {
@@ -1315,7 +1319,7 @@ static int32_t save_mount_two(const Mount2 *m2, MountResult *result)
     m1.fingerprint = NULL;
     m1.blocks = m2->blocks;
     m1.mode = m2->mode;
-    return save_mount_one(&m1, result);
+    return save_mount_impl(&m1, result);
 }
 
 static int32_t save_get_mount_info(const MountPoint *point, MountInfo *info)

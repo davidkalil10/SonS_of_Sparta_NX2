@@ -652,6 +652,15 @@ static void report_callers(const char *what)
     }
     report("%s\n", line);
     log_sync();
+    fflush(stderr);
+    fsync(fileno(stderr));
+}
+
+// Persists bbcpu_fatal() diagnostics to sos-diagnostic.log before _exit(30).
+void bbcpu_fatal_log(const char *msg)
+{
+    if (msg) report("%s", msg);
+    log_sync();
 }
 
 // libounce ends the process with diagAbortWithResult (svcBreak) when a system call it

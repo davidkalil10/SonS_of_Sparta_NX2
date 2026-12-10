@@ -844,10 +844,11 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
                         sos_linked_modules[i].name, rc);
                 if (res) *res = rc;
             }
-            if (++hit_log <= 64) {
+            if (++hit_log <= 256) {
                 fprintf(stderr,
                         "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, argp=%p, flags=%#x) -> handle %zu (pre-linked %s)\n",
                         path, args, argp, flags, i + 1, sos_linked_modules[i].name);
+                fflush(stderr);
             }
             return (int)(i + 1);
         }
@@ -880,9 +881,10 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
             (symlen == 11 && memcmp(sos_linked_exports[i].nid, symbol, 11) == 0)) {
             void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
             *addrp = addr;
-            if (++hit_log <= 64) {
+            if (++hit_log <= 256) {
                 fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
                         handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
+                fflush(stderr);
             }
             return 0;
         }
@@ -1138,6 +1140,7 @@ static int32_t sos_savedata_setup_mem2(const SosSaveMemSetup2 *setup, SosSaveMem
     }
     fprintf(stderr, "HLE: SaveDataMemory2 setup slot=%u size=%zu existed=%zu\n",
             slot, setup->memorySize, existed);
+    fflush(stderr);
     return 0;
 }
 
@@ -1704,7 +1707,6 @@ static uintptr_t bb_switch_unity_hle_resolve(const char *name)
     if (bb_nid_eq(name, "uqcPJLWL08M")) return (uintptr_t)sos_np_poll_async;            // sceNpPollAsync
     if (bb_nid_eq(name, "r6MyYJkryz8")) return (uintptr_t)sos_np_signed_out;            // sceNpCheckPlus
     if (bb_nid_eq(name, "Gaxrp3EWY-M")) return (uintptr_t)sos_kernel_noop_ok;           // sceNpNotifyPlusFeature
-    if (bb_nid_eq(name, "Rbvt+5Y2iEw")) return (uintptr_t)sos_kernel_noop_ok;           // sceNet (UnityNpToolkit2)
     // Remaining libSceNpToolkit2 offline stubs (Auth/Commerce/Matching2/ProfileDialog/Score/WebApi)
     if (bb_nid_eq(name, "H8wG9Bk-nPc")) return (uintptr_t)sos_np_signed_out;
     if (bb_nid_eq(name, "0aR2aWmQal4")) return (uintptr_t)sos_kernel_noop_ok;

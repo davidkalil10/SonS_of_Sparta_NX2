@@ -398,6 +398,7 @@ uint64_t bbcpu_call_on_stack(uintptr_t fn, int count, const uint64_t *args, void
 // The port's thread layer, when it links one. During a leave for the launcher
 // it ends the calling game thread (no return); otherwise it returns and the process stops here.
 void bbcpu_fatal_leave(void) __attribute__((weak));
+void bbcpu_fatal_log(const char *msg) __attribute__((weak));
 
 _Noreturn void bbcpu_fatal(BbCpu *cpu, const BbInsn *in, const char *what) {
     char bytes[64] = {0};
@@ -405,13 +406,18 @@ _Noreturn void bbcpu_fatal(BbCpu *cpu, const BbInsn *in, const char *what) {
     for (int i = 0; i < (in ? in->length : 8) && i < 15 &&
                     bbcpu_is_guest_code(cpu->rip + (uint64_t)i); ++i)
         snprintf(bytes + i * 3, sizeof(bytes) - (size_t)i * 3, "%02x ", code[i]);
-    fprintf(stderr, "STOP: bbcpu: %s: %s at guest %#" PRIx64 " (bytes %s)\n", what,
-            in ? ZydisMnemonicGetString((ZydisMnemonic)in->mnemonic) : "?", cpu->rip, bytes);
-    fprintf(stderr, "  rax=%#" PRIx64 " rbx=%#" PRIx64 " rcx=%#" PRIx64 " rdx=%#" PRIx64
-                    " rsi=%#" PRIx64 " rdi=%#" PRIx64 " rbp=%#" PRIx64 " rsp=%#" PRIx64 "\n",
-            cpu->r[RAX], cpu->r[RBX], cpu->r[RCX], cpu->r[RDX], cpu->r[RSI], cpu->r[RDI],
-            cpu->r[RBP], cpu->r[RSP]);
+    char msg[512];
+    snprintf(msg, sizeof(msg),
+             "STOP: bbcpu: %s: %s at guest %#" PRIx64 " (bytes %s)\n"
+             "  rax=%#" PRIx64 " rbx=%#" PRIx64 " rcx=%#" PRIx64 " rdx=%#" PRIx64
+             " rsi=%#" PRIx64 " rdi=%#" PRIx64 " rbp=%#" PRIx64 " rsp=%#" PRIx64 "\n",
+             what, in ? ZydisMnemonicGetString((ZydisMnemonic)in->mnemonic) : "?", cpu->rip, bytes,
+             cpu->r[RAX], cpu->r[RBX], cpu->r[RCX], cpu->r[RDX], cpu->r[RSI], cpu->r[RDI],
+             cpu->r[RBP], cpu->r[RSP]);
+    fputs(msg, stderr);
     fflush(NULL);
+    fsync(fileno(stderr));
+    if (bbcpu_fatal_log) bbcpu_fatal_log(msg);
     if (bbcpu_fatal_leave) bbcpu_fatal_leave(); // leaving: only this thread ends
     _exit(30);
 }

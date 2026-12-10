@@ -1269,6 +1269,7 @@ uintptr_t bb_switch_hle_resolve(const char *name, int is_data, void *context)
     EXPORT("AxoDrINp4J8#N#O", ajm_instance_create);
     EXPORT("RbLbuKv8zho#N#O", ajm_instance_destroy);
     EXPORT("Nlev7Lg8k3A#E#F", net_init);
+    EXPORT("Rbvt+5Y2iEw", net_init); // sceNetInitParam (UnityNpToolkit2)
     EXPORT("cTGkc6-TBlI#E#F", net_term);
     EXPORT("dgJBaeJnGpo#E#F", net_pool_create);
     EXPORT("K7RlrTkI-mw#E#F", net_pool_destroy);
