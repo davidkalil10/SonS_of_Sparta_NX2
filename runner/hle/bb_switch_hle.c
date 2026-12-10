@@ -596,6 +596,7 @@ static int sos_sysmodule_bit(uint16_t id)
     case 0xb2: return 28; /* SCE_SYSMODULE_NP_PROFILE_DIALOG */
     case 0xbc: return 29; /* SCE_SYSMODULE_AUDIO_3D */
     case 0xc9: return 30; /* SCE_SYSMODULE_SIGNIN_DIALOG */
+    case 0xcf: return 36; /* SCE_SYSMODULE_VIDEODEC2 (Unity PS4VideoMedia) */
     case 0xd5: return 31; /* SCE_SYSMODULE_NP_TOOLKIT2 */
     case 0xe4: return 32; /* SCE_SYSMODULE_SIGNIN_DIALOG / NP_SNS */
     case 0x101: return 33;
