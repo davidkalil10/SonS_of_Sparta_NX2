@@ -850,7 +850,7 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
                         sos_linked_modules[i].name, rc);
                 if (res) *res = rc;
             }
-            if (++hit_log <= 256) {
+            if (++hit_log <= 1024) {
                 fprintf(stderr,
                         "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, argp=%p, flags=%#x) -> handle %zu (pre-linked %s)\n",
                         path, args, argp, flags, i + 1, sos_linked_modules[i].name);
@@ -859,10 +859,11 @@ static int sos_kernel_load_start_module(const char *path, size_t args,
             return (int)(i + 1);
         }
     }
-    if (++miss_log <= 32) {
+    if (++miss_log <= 256) {
         fprintf(stderr,
                 "DYNLIB: sceKernelLoadStartModule(\"%s\", args=%zu, flags=%#x) -> ENOENT\n",
                 path, args, flags);
+        fflush(stderr);
     }
     return (int)0x80020002u; /* SCE_KERNEL_ERROR_ENOENT */
 }
@@ -887,7 +888,7 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
             (symlen == 11 && memcmp(sos_linked_exports[i].nid, symbol, 11) == 0)) {
             void *addr = (void *)(sos_linked_image_base + sos_linked_exports[i].address);
             *addrp = addr;
-            if (++hit_log <= 256) {
+            if (++hit_log <= 1024) {
                 fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> %p\n",
                         handle, sos_linked_modules[mod_idx].name, symbol, nid, addr);
                 fflush(stderr);
@@ -896,9 +897,10 @@ static int sos_kernel_dlsym(int handle, const char *symbol, void **addrp)
         }
     }
     *addrp = NULL;
-    if (++miss_log <= 32) {
+    if (++miss_log <= 256) {
         fprintf(stderr, "DYNLIB: sceKernelDlsym(h=%d [%s], \"%s\" [%s]) -> NOT FOUND\n",
                 handle, sos_linked_modules[mod_idx].name, symbol, nid);
+        fflush(stderr);
     }
     return (int)0x80020003u; /* SCE_KERNEL_ERROR_ESRCH */
 }
@@ -1324,7 +1326,7 @@ static int32_t sos_savedlg_status = 0;
 static int32_t sos_signindlg_status = 0;
 static int32_t sos_webdlg_status = 0;
 
-static int32_t sos_msgdlg_open(const void *p) { (void)p; sos_msgdlg_status = 3; return 0; }
+static int32_t sos_msgdlg_open(const void *p) { (void)p; fprintf(stderr, "HLE: MsgDialogOpen\n"); fflush(stderr); sos_msgdlg_status = 3; return 0; }
 static int32_t sos_msgdlg_close(void) { sos_msgdlg_status = 0; return 0; }
 static int32_t sos_msgdlg_status_get(void) { return sos_msgdlg_status; }
 static int32_t sos_msgdlg_result(void *out)
@@ -1337,11 +1339,11 @@ static int32_t sos_msgdlg_result(void *out)
     return 0;
 }
 
-static int32_t sos_errdlg_open(const void *p) { (void)p; sos_errdlg_status = 3; return 0; }
+static int32_t sos_errdlg_open(const void *p) { (void)p; fprintf(stderr, "HLE: ErrorDialogOpen\n"); fflush(stderr); sos_errdlg_status = 3; return 0; }
 static int32_t sos_errdlg_term(void) { sos_errdlg_status = 0; return 0; }
 static int32_t sos_errdlg_status_get(void) { return sos_errdlg_status; }
 
-static int32_t sos_savedlg_open(const void *p) { (void)p; sos_savedlg_status = 3; return 0; }
+static int32_t sos_savedlg_open(const void *p) { (void)p; fprintf(stderr, "HLE: SaveDataDialogOpen\n"); fflush(stderr); sos_savedlg_status = 3; return 0; }
 static int32_t sos_savedlg_close(void) { sos_savedlg_status = 0; return 0; }
 static int32_t sos_savedlg_status_get(void) { return sos_savedlg_status; }
 static int32_t sos_savedlg_result(void *out)
@@ -1354,7 +1356,7 @@ static int32_t sos_savedlg_result(void *out)
 }
 static int32_t sos_savedlg_ready(void) { return 0; }
 
-static int32_t sos_signindlg_open(const void *p) { (void)p; sos_signindlg_status = 3; return 0; }
+static int32_t sos_signindlg_open(const void *p) { (void)p; fprintf(stderr, "HLE: SigninDialogOpen\n"); fflush(stderr); sos_signindlg_status = 3; return 0; }
 static int32_t sos_signindlg_term(void) { sos_signindlg_status = 0; return 0; }
 static int32_t sos_signindlg_status_get(void) { return sos_signindlg_status; }
 static int32_t sos_signindlg_result(void *out)

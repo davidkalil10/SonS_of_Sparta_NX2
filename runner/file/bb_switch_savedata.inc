@@ -195,6 +195,8 @@ static int32_t save_init(const void *ignored)
         snprintf(save_base, sizeof(save_base), "%s/savedata/1/%s", active->user_root, save_title);
     int32_t r = save_title[0] ? 0 : ERR_INTERNAL;
     pthread_mutex_unlock(&file_lock);
+    fprintf(stderr, "SAVEDATA: init -> %#x (title=%.10s base=%s)\n", (unsigned)r, save_title, save_base);
+    fflush(stderr);
     return r;
 }
 static int32_t save_term(void)
@@ -653,12 +655,17 @@ done:
 }
 static int32_t save_mount_one(const Mount1 *m, MountResult *result)
 {
+    fprintf(stderr, "SAVEDATA: mount1(m=%p, res=%p)\n", (const void *)m, (void *)result);
+    fflush(stderr);
     if (!save_span(m, sizeof(*m)) || !save_span(result, sizeof(*result))) {
         printf("BBBOOT: SaveData mount FAILED: parameter %p or result %p outside guest memory\n",
                (const void *)m, (void *)result);
         return ERR_PARAMETER;
     }
-    return save_mount_impl(m, result);
+    int32_t r = save_mount_impl(m, result);
+    fprintf(stderr, "SAVEDATA: mount1 -> %#x\n", (unsigned)r);
+    fflush(stderr);
+    return r;
 }
 static int32_t save_umount(const MountPoint *point)
 {
@@ -1009,8 +1016,13 @@ static int save_matches(const char *name, const char *pattern)
 }
 static int32_t save_search(const SearchCond *cond, SearchResult *result)
 {
-    if (!save_span(cond, sizeof(*cond)) || !save_span(result, sizeof(*result)))
+    fprintf(stderr, "SAVEDATA: search(cond=%p, res=%p)\n", (const void *)cond, (void *)result);
+    fflush(stderr);
+    if (!save_span(cond, sizeof(*cond)) || !save_span(result, sizeof(*result))) {
+        fprintf(stderr, "SAVEDATA: search -> ERR_PARAMETER (span)\n");
+        fflush(stderr);
         return ERR_PARAMETER;
+    }
     SearchCond in = *cond;
     SearchResult out = *result;
     size_t cap = out.names_capacity;
@@ -1123,6 +1135,8 @@ done:
         closedir(d);
     free(entries);
     pthread_mutex_unlock(&file_lock);
+    fprintf(stderr, "SAVEDATA: search -> %#x (hits=%zu)\n", (unsigned)r, count);
+    fflush(stderr);
     return r;
 }
 static int64_t save_fsync(int fd)
@@ -1310,8 +1324,13 @@ _Static_assert(sizeof(MountInfo) == 48, "OrbisSaveDataMountInfo layout");
 
 static int32_t save_mount_two(const Mount2 *m2, MountResult *result)
 {
-    if (!save_span(m2, sizeof(*m2)) || !save_span(result, sizeof(*result)))
+    fprintf(stderr, "SAVEDATA: mount2(m2=%p, res=%p)\n", (const void *)m2, (void *)result);
+    fflush(stderr);
+    if (!save_span(m2, sizeof(*m2)) || !save_span(result, sizeof(*result))) {
+        fprintf(stderr, "SAVEDATA: mount2 -> ERR_PARAMETER (span)\n");
+        fflush(stderr);
         return ERR_PARAMETER;
+    }
     Mount1 m1 = {0};
     m1.user = m2->user;
     m1.title = NULL;
@@ -1319,7 +1338,10 @@ static int32_t save_mount_two(const Mount2 *m2, MountResult *result)
     m1.fingerprint = NULL;
     m1.blocks = m2->blocks;
     m1.mode = m2->mode;
-    return save_mount_impl(&m1, result);
+    int32_t r = save_mount_impl(&m1, result);
+    fprintf(stderr, "SAVEDATA: mount2(user=%d, mode=%#x) -> %#x\n", m2->user, m2->mode, (unsigned)r);
+    fflush(stderr);
+    return r;
 }
 
 static int32_t save_get_mount_info(const MountPoint *point, MountInfo *info)

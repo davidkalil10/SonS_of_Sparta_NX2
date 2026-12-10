@@ -445,6 +445,12 @@ static ABI int32_t ajm_instance_create(uint32_t id, uint32_t codec, uint64_t fla
         *out=i|(codec<<14); r=0; break;
     }
     pthread_mutex_unlock(&lock);
+    static unsigned inst_log = 0;
+    if (r || ++inst_log <= 64) {
+        fprintf(stderr, "AJM: instance_create id=%u codec=%u flags=%#llx -> rc=%#x out=%#x\n",
+                id, codec, (unsigned long long)flags, (unsigned)r, (!r && out) ? *out : 0u);
+        fflush(stderr);
+    }
     return r;
 }
 static ABI int32_t ajm_instance_destroy(uint32_t id, uint32_t instance) {
@@ -484,6 +490,11 @@ static ABI int32_t ajm_batch_start(uint32_t id, unsigned char *buffer, uint32_t 
     ++batches_run;
     *out=(uint32_t)slot+1;
     pthread_mutex_unlock(&lock);
+    if (batches_run <= 32) {
+        fprintf(stderr, "AJM: batch_start #%zu id=%u size=%u -> slot=%u\n",
+                batches_run, id, size, (unsigned)(slot + 1));
+        fflush(stderr);
+    }
     return 0;
 }
 static ABI int32_t ajm_batch_wait(uint32_t id, uint32_t batch, uint32_t timeout, BatchError *error) {
